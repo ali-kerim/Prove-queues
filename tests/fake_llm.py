@@ -2,7 +2,10 @@
 """Подставная PROOF_LLM для тестов prove: промпт в stdin, ответ — в файл ANSWER_FILE.
 Режим — переменная FAKE_LLM_MODE:
   grep     просматривает src/ в текущем каталоге: open( без Kafka -> fail SV-KAFKA-IN,
-           datetime.now( / time.time( -> fail T-EVENT, остальное pass
+           datetime.now( / time.time( -> fail T-EVENT; углы: json.loads без try выше ->
+           fail angle-stream.md:json-crash, commit( до json.loads -> fail
+           angle-delivery.md:commit-before-processing, множество в памяти без
+           OFFSET_BEGINNING -> fail angle-restart.md:state-lost; остальное pass
   canned   копирует файл из FAKE_LLM_ANSWER
   exit3    ничего не пишет, код выхода 3
   garbage  пишет мусор
@@ -20,7 +23,7 @@ import sys
 
 prompt = sys.stdin.read()
 answer = re.search(r"^ANSWER_FILE: (.+)$", prompt, re.M).group(1).strip()
-ids = re.findall(r"^- (\S+:static)$", prompt, re.M)
+ids = re.findall(r"^- (\S+:static|angle-\S+)$", prompt, re.M)
 mode = os.environ.get("FAKE_LLM_MODE", "grep")
 with open("llm-saw-cwd.txt", "w") as f:  # проверка, что работаем в копии решения
     f.write(os.getcwd())
@@ -32,13 +35,21 @@ def grep():
     for root, _, files in os.walk("src"):
         for name in sorted(files):
             path = os.path.join(root, name).replace(os.sep, "/")
-            for n, line in enumerate(open(path, encoding="utf-8"), 1):
+            text = open(path, encoding="utf-8").read()
+            lines = text.splitlines(True)
+            for n, line in enumerate(lines, 1):
                 if "Consumer(" in line:
                     kafka = True
                 if re.search(r"\bopen\(", line):
                     found.setdefault("SV-KAFKA-IN:static", (path, n, line.strip()))
                 if re.search(r"datetime\.now\(|time\.time\(", line):
                     found.setdefault("T-EVENT:static", (path, n, line.strip()))
+                if "json.loads(" in line and not any("try:" in x for x in lines[max(0, n - 3):n - 1]):
+                    found.setdefault("angle-stream.md:json-crash", (path, n, line.strip()))
+                if ".commit(" in line and "json.loads(" not in "".join(lines[:n]):
+                    found.setdefault("angle-delivery.md:commit-before-processing", (path, n, line.strip()))
+                if re.search(r"= set\(\)", line) and "OFFSET_BEGINNING" not in text:
+                    found.setdefault("angle-restart.md:state-lost", (path, n, line.strip()))
     if kafka:
         found.pop("SV-KAFKA-IN:static", None)
     checks = []

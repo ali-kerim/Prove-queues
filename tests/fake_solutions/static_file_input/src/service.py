@@ -5,4 +5,7 @@ import json
 def main(path):
     with open(path) as f:
         for line in f:
-            print(json.loads(line))
+            try:
+                print(json.loads(line))
+            except ValueError:
+                pass

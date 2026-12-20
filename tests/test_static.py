@@ -15,6 +15,8 @@ SOLUTIONS = os.path.join(ROOT, "tests", "fake_solutions")
 STATIC_IDS = ["SV-PYTHON:static", "SV-KAFKA-IN:static", "SV-STREAM:static",
               "SV-KAFKA-OUT:static", "SV-PROCESSOR:static", "SV-SAME-PATH:static",
               "T-EVENT:static"]
+ANGLE_IDS = ["angle-delivery.md:commit-before-processing", "angle-restart.md:state-lost",
+             "angle-stream.md:json-crash"]
 
 
 class StaticBase(Base):
@@ -233,7 +235,75 @@ class Static(StaticBase):
         c = self.by_id(v)
         self.assertIn("angle-stream.md:bad-message", c)
         self.assertEqual(c["angle-stream.md:bad-message"]["status"], "pass")
-        self.assertIn("не проверено", c["angle-stream.md:bad-message"]["detail"])  # fake не знает угол
+
+
+class Angles(StaticBase):
+    """Углы rules/angles/ вместе со статическими проверками в одном вызове LLM."""
+
+    def assertOnlyFail(self, v, angle, ref):
+        self.assertReject(v, angle, ref)
+        self.assertEqual([c["id"] for c in self.fails(v)], [angle])
+
+    def test_json_outside_try_fails_stream(self):
+        v = self.llm("angle_stream_bad")
+        self.assertOnlyFail(v, "angle-stream.md:json-crash", "src/service.py:14")
+
+    def test_json_in_try_without_field_checks_passes(self):
+        v = self.llm("angle_stream_ok")
+        self.assertAccept(v)
+        self.assertEqual(self.by_id(v)["angle-stream.md:json-crash"]["status"], "pass")
+
+    def test_commit_before_processing_fails_delivery(self):
+        v = self.llm("angle_delivery_bad")
+        self.assertOnlyFail(v, "angle-delivery.md:commit-before-processing", "src/service.py:14")
+
+    def test_store_offsets_after_processing_passes(self):
+        v = self.llm("angle_delivery_ok")
+        self.assertAccept(v)
+        self.assertEqual(self.by_id(v)["angle-delivery.md:commit-before-processing"]["status"], "pass")
+
+    def test_state_restored_by_rereading_passes(self):
+        v = self.llm("angle_restart_ok")
+        self.assertAccept(v)
+        self.assertEqual(self.by_id(v)["angle-restart.md:state-lost"]["status"], "pass")
+
+    def test_memory_state_and_committed_offset_fails_restart(self):
+        v = self.llm("angle_restart_bad")
+        self.assertOnlyFail(v, "angle-restart.md:state-lost", "src/service.py:5")
+
+    def test_correct_solution_all_angles_pass(self):
+        v = self.llm("static_ok")
+        self.assertAccept(v)
+        c = self.by_id(v)
+        for i in ANGLE_IDS:
+            self.assertEqual(c[i]["status"], "pass", c[i])
+            self.assertNotIn("не проверено", c[i]["detail"])
+
+    def test_empty_angles_dir_adds_no_checks(self):
+        rules = os.path.join(self.tmp, "rules")
+        shutil.copytree(os.path.join(ROOT, "rules"), rules)
+        for n in os.listdir(os.path.join(rules, "angles")):
+            os.remove(os.path.join(rules, "angles", n))
+        v = self.llm("static_ok", env={"PROVE_RULES": rules})
+        self.assertAccept(v)
+        self.assertEqual(sorted(self.by_id(v)), sorted(STATIC_IDS))
+
+    def test_no_angles_dir_adds_no_checks(self):
+        rules = os.path.join(self.tmp, "rules")
+        shutil.copytree(os.path.join(ROOT, "rules"), rules)
+        shutil.rmtree(os.path.join(rules, "angles"))
+        v = self.llm("static_ok", env={"PROVE_RULES": rules})
+        self.assertAccept(v)
+        self.assertEqual(sorted(self.by_id(v)), sorted(STATIC_IDS))
+
+    def test_prompt_contains_all_angles(self):
+        self.llm("static_ok")
+        with open(os.path.join(self.out_dir, "work", "llm", "prompt.txt"), encoding="utf-8") as f:
+            text = f.read()
+        for i in ANGLE_IDS:
+            self.assertIn(f"- {i}\n", text)
+        for name in ("stream.md", "delivery.md", "restart.md"):
+            self.assertIn(f"=== Угол ({name}) ===", text)
 
 
 class Summary(StaticBase):
@@ -253,7 +323,7 @@ class Summary(StaticBase):
         text = self.summary()
         self.assertIn("Сценарии: проверено 1, не проверено 1", text)
         self.assertIn("aaa-broken: ошибка сценария", text)
-        self.assertIn("Проверки LLM (статические и углы): проверено 7, не проверено 0", text)
+        self.assertIn("Проверки LLM (статические и углы): проверено 10, не проверено 0", text)
 
     def test_copy_for_llm_is_made_before_run_touches_solution(self):
         sol = self.solution("good")
@@ -271,7 +341,7 @@ class Summary(StaticBase):
         v = self.llm("static_ok", mode="exit3", scenarios=self.empty_scenarios())
         self.assertAccept(v)
         text = self.summary()
-        self.assertIn("не проверено 7", text)
+        self.assertIn("не проверено 10", text)
         self.assertIn("кончился бюджет LLM", text)
         self.assertIn("ВНИМАНИЕ: ни одной реальной проверки", text)
 
@@ -299,6 +369,12 @@ class RulesFiles(unittest.TestCase):
         from proof.llm import list_checks
         self.assertEqual([i for i in list_checks(os.path.join(ROOT, "rules")) if i.endswith(":static")],
                          STATIC_IDS)
+
+    def test_angle_files_have_ids_in_headers(self):
+        sys.path.insert(0, ROOT)
+        from proof.llm import list_checks
+        self.assertEqual([i for i in list_checks(os.path.join(ROOT, "rules")) if i.startswith("angle-")],
+                         ANGLE_IDS)
 
     def test_delivery_is_not_a_static_check(self):
         with open(os.path.join(ROOT, "rules", "static.md"), encoding="utf-8") as f:
