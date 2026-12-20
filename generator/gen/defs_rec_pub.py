@@ -79,7 +79,7 @@ def r_gain_exact_60():
         id="R-GAIN:r-gain-exact-60:rec-on-threshold",
         rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "ST-AT", "OC-OCCUPY", "OC-WAIT"],
         kind="decisions", unit_uuid="T-03", after_line=n,
-        compare=["result", "from_station", "to_station", "gain_seconds"],
+        compare=["at", "result", "from_station", "to_station", "gain_seconds"],
         why=[
             "T-01 заняла S1 в X-2 и освободит её в X+228; T-11 заняла S2 в X-62 и освободит в X+168 (K-SERVICE: 230 с). "
             "Занявшие станции стоят: T-01 и T-11 в радиусе 50 м, скорость 0 (ST-AT, OC-OCCUPY).",
@@ -128,7 +128,7 @@ def r_no_gain_below_60():
         id="R-GAIN:r-no-gain-below-60:rejected",
         rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "ST-AT", "OC-OCCUPY", "OC-WAIT"],
         kind="decisions", unit_uuid="T-03", after_line=n,
-        compare=["result", "reason"],
+        compare=["at", "result", "reason"],
         why=[
             "Как в r-gain-exact-60, но T-11 заняла S2 на 10 с позже, в X-52: освободит её в X+178.",
             "T-03 строго посередине пары S1–S2, приезд к обеим X+149. Ожидание у S1: (X+228) − (X+149) = 79 с; "
@@ -166,7 +166,7 @@ def r_tie_nearest():
         id="R-CHOOSE:r-tie-nearest:nearest-of-two-free",
         rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "ST-AT", "OC-OCCUPY", "A-WAIT-TIE"],
         kind="decisions", unit_uuid="T-12", after_line=n,
-        compare=["result", "from_station", "to_station", "gain_seconds"],
+        compare=["at", "result", "from_station", "to_station", "gain_seconds"],
         why=[
             "T-11 заняла свою S2 в X-11 и освободит её в X+219. T-12 (тоже S2) — первым сообщением в 1508 м от S2, "
             "вторым, в момент X, в 1490 м: расчёт (R-TRIGGER). Она в середине пары S1–S2: 1490 м и до S1, и до S2; "
@@ -214,7 +214,7 @@ def r_wait_last_before_us():
         id="R-WAIT:r-wait-last-before-us:recommended",
         rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "OC-WAIT", "Q-ORDER", "Q-START"],
         kind="decisions", unit_uuid="T-03", after_line=n,
-        compare=["result", "from_station", "to_station", "gain_seconds"],
+        compare=["at", "result", "from_station", "to_station", "gain_seconds"],
         why=[
             "T-03 (S1) в середине пары S1–S2, приезд к обеим X+149 (1490 м / 10 м/с).",
             "Очередь S1: T-01 заняла в X-30, free_at X+200; T-02 ждёт в радиусе с X-15, начало X+200, free_at X+430. "
@@ -267,7 +267,7 @@ def r_once_per_ride():
         id="R-ONCE:r-once-per-ride:one-decision-per-ride",
         rules=["R-TRIGGER", "R-ONCE", "R-GAIN", "R-WAIT", "R-CHOOSE", "R-PUBLISH", "A-FIRST-INSIDE"],
         kind="decisions", unit_uuid="T-01", after_line=n1,
-        compare=["result", "reason"],
+        compare=["at", "result", "reason"],
         why=[
             "T-01 едет к S1: первое сообщение в 1509 м (дальше порога), второе в 1491 м. Расчёт один раз за заезд "
             "(R-TRIGGER): все станции свободны, ожидание 0 везде, выигрыш 0 при любом выборе — отказ no_gain (R-GAIN).",
@@ -278,7 +278,7 @@ def r_once_per_ride():
         id="R-ONCE:r-once-per-ride:next-ride-after-station",
         rules=["R-TRIGGER", "R-ONCE", "R-GAIN", "R-PUBLISH", "ST-AT", "ST-UNLOAD", "ST-TO", "OC-OCCUPY", "OC-FREE-EXIT"],
         kind="decisions", unit_uuid="T-01", after_line=n2,
-        compare=["result", "reason"],
+        compare=["at", "result", "reason"],
         why=[
             "Машина занимала S1, вышла из радиуса (OC-FREE-EXIT, ST-UNLOAD), доехала до точки разгрузки, вышла из "
             "её радиуса (ST-TO) и снова едет к S1: первое сообщение этого заезда в 1509 м, затем ближе 1500 м.",
@@ -308,7 +308,7 @@ def r_stale_telemetry():
         id="R-STALE:r-stale-telemetry:rejected",
         rules=["R-STALE", "R-TRIGGER", "R-PUBLISH", "T-NOW", "T-AT", "DD-LATE-NEWER"],
         kind="decisions", unit_uuid="T-03", after_line=n,
-        compare=["result", "reason"],
+        compare=["at", "result", "reason"],
         why=[
             "К моменту X (наибольший ts, T-NOW) приходят два опоздавших сообщения T-03: ts X-41 (1508 м от S1, "
             "расчёта нет) и ts X-40 (1490 м, первое ближе 1500 м): опоздание 41 и 40 с не больше 60 с, оба "
