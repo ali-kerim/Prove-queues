@@ -96,10 +96,14 @@ class Static(StaticBase):
         sol = self.static_sol("static_ok")
         with open(os.path.join(sol, "DEFECT.md"), "w", encoding="utf-8") as f:
             f.write("подсказка")
+        os.makedirs(os.path.join(sol, "src", "deep"), exist_ok=True)
+        with open(os.path.join(sol, "src", "deep", "DEFECT.md"), "w", encoding="utf-8") as f:
+            f.write("подсказка во вложенной папке")
         self.llm("static_ok", sol=sol)
         copy = os.path.join(self.out_dir, "work", "llm-solution")
         self.assertTrue(os.path.isdir(copy))
         self.assertFalse(os.path.exists(os.path.join(copy, "DEFECT.md")))
+        self.assertFalse(os.path.exists(os.path.join(copy, "src", "deep", "DEFECT.md")))
         self.assertTrue(os.path.exists(os.path.join(sol, "DEFECT.md")))  # в исходном решении остался
 
     def test_exit3_budget_verdict_built(self):
