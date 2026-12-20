@@ -1,0 +1,129 @@
+{
+  "format": 1,
+  "scenario": "st-dist-lon",
+  "title": "Расстояние по координатам учитывает долготу: машина восточнее станции S4; очередь S4 публикуется",
+  "source": "rules/spec.md: ST-DIST (расстояние по прямой между координатами), Q-ETA-TO, R-TRIGGER, P-ON-CHANGE; A-ROUNDING: точка не на меридиане станций — допуск 2 с + 0,5 %",
+  "site": "base",
+  "checks": [
+    {
+      "id": "P-ON-CHANGE:st-dist-lon:s4-occupant",
+      "rules": [
+        "P-ON-CHANGE",
+        "Q-OCCUPANT",
+        "OC-OCCUPY",
+        "ST-AT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S4",
+      "after_line": 10,
+      "checkpoint": "2026-09-15T12:00:09Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:09Z",
+        "queue": [
+          {
+            "unit_uuid": "T-31",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-31 (закреплена за S4) стоит в 15 м от S4 со скоростью 0 (ST-AT): занимает свободную S4 в T0 (OC-OCCUPY). В очереди S4 одна запись: eta null, начало T0, free_at T0 + 230 с, ожидание 0 (Q-OCCUPANT).",
+        "Очередь S4 изменилась — её надо опубликовать (P-ON-CHANGE): решение, которое не публикует очередь какой-то станции (например, последней в списке), здесь отклоняется."
+      ]
+    },
+    {
+      "id": "ST-DIST:st-dist-lon:east-of-s4",
+      "rules": [
+        "ST-DIST",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-WAIT",
+        "Q-FREE",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S4",
+      "after_line": 11,
+      "checkpoint": "2026-09-15T12:00:10Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 3.0,
+      "tolerance_why": "2 с + 0,5 % (во входе есть точки не на меридиане станций: вдоль параллели формулы расходятся сильнее, A-ROUNDING) × 200 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-32 (2000 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:10Z",
+        "queue": [
+          {
+            "unit_uuid": "T-31",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          },
+          {
+            "unit_uuid": "T-32",
+            "eta": "2026-09-15T12:03:30Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 20
+          }
+        ]
+      },
+      "why": [
+        "T-32 (S4) присылает первое сообщение в T0 + 10 с на широте S4, в 2000 м к востоку от неё, со скоростью 36 км/ч: не «на станции» — состояние «к станции» (ST-TO). Расстояние до S4 по координатам — 2000 м (ST-DIST): приезд через 200 с, в T0 + 210 с (Q-ETA-TO; сообщение с ts = «сейчас», A-ETA-BASE).",
+        "S4 занята T-31 до T0 + 230 с: T-32 начинает в T0 + 230 с, ждёт 20 с, освобождает в T0 + 460 с (Q-START, Q-WAIT, Q-FREE). Решение, которое не учитывает долготу, получит расстояние 0 и приезд «сейчас».",
+        "Допуск 2 с + 0,5 % (A-ROUNDING): вдоль параллели эллипсоид на 49° даёт на ~0,3 % больше сферы 6371 км."
+      ]
+    },
+    {
+      "id": "R-TRIGGER:st-dist-lon:far-no-decision",
+      "rules": [
+        "R-TRIGGER",
+        "R-PUBLISH",
+        "ST-DIST"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "*",
+      "after_line": 11,
+      "checkpoint": "2026-09-15T12:00:10Z",
+      "expect": [],
+      "why": [
+        "T-32 в 2000 м от своей S4 — дальше 1500 м: расчёта рекомендации нет, decision.v1 пуст (R-TRIGGER, R-PUBLISH). Решение без долготы сочло бы её ближе 1500 м и выдало бы решение."
+      ]
+    }
+  ]
+}

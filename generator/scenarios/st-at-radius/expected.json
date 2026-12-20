@@ -124,7 +124,10 @@
             "eta": null,
             "service_start": "2026-09-15T12:02:01Z",
             "free_at": "2026-09-15T12:05:51Z",
-            "wait_seconds": 0
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
           }
         ]
       },

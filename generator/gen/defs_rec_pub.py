@@ -149,6 +149,72 @@ def r_no_gain_below_60():
     return s
 
 
+def r_no_gain_57():
+    s, X, n = _pair_scenario(
+        "r-no-gain-57",
+        "Выигрыш 57 с, на 3 с ниже порога 60 с, не зависит от формулы расстояния: отказ no_gain",
+        "R-GAIN: меньше 60 с — rejected, no_gain. A-THRESHOLD: машина строго посередине пары — выигрыш равен "
+        "разности free_at занявших станции машин при любой формуле, поэтому его можно ставить у самого порога",
+        -59)
+    s.check(
+        id="R-GAIN:r-no-gain-57:rejected-3s-below",
+        rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "ST-AT", "OC-OCCUPY", "A-THRESHOLD"],
+        kind="decisions", unit_uuid="T-03", after_line=n,
+        compare=["at", "result", "reason"],
+        why=[
+            "Как в r-gain-exact-60, но T-11 заняла S2 в X-59: освободит её в X+171 (K-SERVICE: 230 с).",
+            "T-03 строго посередине пары S1–S2, приезд к обеим X+149. Ожидание у S1: (X+228) − (X+149) = 79 с; "
+            "у S2: (X+171) − (X+149) = 22 с; у S3 — 421 с, у S4 — 353 с (R-WAIT).",
+            "Выбирается S2 (R-CHOOSE), выигрыш 79 − 22 = 57 с — разность free_at T-01 и T-11, от формулы "
+            "расстояния не зависит (A-THRESHOLD). Меньше 60 с — отказ no_gain (R-GAIN); при пороге 55 с была бы "
+            "рекомендация. Расчёт один — одна запись decision.v1 (R-PUBLISH).",
+        ])
+    return s
+
+
+def r_move_next_fix():
+    """После рекомендации машина присылает следующее сообщение: она всё ещё едет к рекомендованной станции."""
+    s, X, n = _pair_scenario(
+        "r-move-next-fix",
+        "После рекомендации следующее сообщение машины не возвращает её в очередь своей станции",
+        "R-MOVE: после рекомендации машина до конца обслуживания считается едущей к рекомендованной станции",
+        -80)
+    s.msg("T-03", X + 1, MID12 + 18, V_FAST)  # следующее сообщение: на 18 м севернее, к S2
+    n2 = _mark(s)
+    s.check(
+        id="R-GAIN:r-move-next-fix:recommended",
+        rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT"],
+        kind="decisions", unit_uuid="T-03", after_line=n2,
+        compare=["at", "result", "from_station", "to_station", "gain_seconds"],
+        why=[
+            "Как в r-gain-exact-60, но T-11 заняла S2 в X-80 и освободит в X+150: ожидание у S2 — 1 с, у S1 — 79 с.",
+            "Выигрыш 79 − 1 = 78 с не меньше 60: рекомендация S1 → S2 в момент X (R-GAIN, T-AT). Следующее "
+            "сообщение T-03 в X+1 — тот же заезд, нового расчёта нет (R-TRIGGER): публикация одна (R-PUBLISH).",
+        ])
+    s.check(
+        id="R-MOVE:r-move-next-fix:still-in-recommended",
+        rules=["R-MOVE", "Q-MEMBERS", "Q-ETA-TO", "Q-START", "Q-FREE", "Q-WAIT", "T-NOW", "T-AT"],
+        kind="queue", station_uuid="S2", after_line=n2,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "В X+1 T-03 присылает следующее сообщение: она в 18 м севернее середины пары, 1472 м от S2. После "
+            "рекомендации она до конца обслуживания едет к S2 и остаётся в её очереди (R-MOVE, Q-MEMBERS).",
+            "T-11 занимает S2 с X-80: free_at X+150 (Q-OCCUPANT). T-03: приезд (X+1) + 147,2 = X+148,2, раньше "
+            "освобождения — начало X+150, ожидание 1,8 с, free_at X+380 (Q-ETA-TO, Q-START, Q-WAIT, Q-FREE).",
+        ])
+    s.check(
+        id="R-MOVE:r-move-next-fix:still-not-in-own",
+        rules=["R-MOVE", "Q-MEMBERS", "Q-OCCUPANT", "T-NOW", "T-AT"],
+        kind="queue", station_uuid="S1", after_line=n2,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "Следующее сообщение T-03 не возвращает её к своей S1: в очереди S1 одна T-01, занявшая станцию в X-2, "
+            "free_at X+228 (R-MOVE, Q-OCCUPANT). Решение, которое на новом сообщении снова считает целью свою "
+            "станцию, поставит T-03 в очередь S1.",
+        ])
+    return s
+
+
 def r_tie_nearest():
     """Машина S2 в середине пары S1–S2, своя станция занята, S1 и S3 свободны (ожидание 0 у обеих)."""
     s = Scenario(
@@ -323,6 +389,37 @@ def r_stale_telemetry():
 
 # --- публикация -----------------------------------------------------------------------------------
 
+def r_stale_33():
+    """Опоздание 33 с: между порогом ТЗ 30 с и 35 с."""
+    s = Scenario(
+        "r-stale-33",
+        title="Расчёт по сообщению старше «сейчас» на 33 с: отказ stale_telemetry",
+        source="R-STALE: старше «сейчас» больше чем на 30 с — rejected, stale_telemetry. A-THRESHOLD: разность "
+               "целых ts от формулы не зависит, её можно ставить у самого порога")
+    X = T0 + 300
+    _occupy(s, "T-01", "S1", X - 2, X)
+    _occupy(s, "T-11", "S2", X - 100, X)
+    _block_far(s, "S3", ["T-21", "T-22", "T-23", "T-24", "T-25", "T-26", "T-27"], X - 40, X)
+    _block_far(s, "S4", ["T-31", "T-32", "T-33", "T-34", "T-35", "T-36", "T-37", "T-38"], X - 40, X)
+    s.flush()
+    s.late("T-03", 34, MID12 + 18, V_FAST)  # ts X-34, 1508 м от S1: учтено, расчёта нет
+    s.late("T-03", 33, MID12, V_FAST)  # ts X-33, 1490 м: расчёт по сообщению старше «сейчас» на 33 с
+    n = _mark(s)
+    s.check(
+        id="R-STALE:r-stale-33:rejected-33s",
+        rules=["R-STALE", "R-TRIGGER", "R-PUBLISH", "T-NOW", "T-AT", "DD-LATE-NEWER", "A-THRESHOLD"],
+        kind="decisions", unit_uuid="T-03", after_line=n,
+        compare=["at", "result", "reason"],
+        why=[
+            "Как в r-stale-telemetry, но опоздания 34 и 33 с: сообщения T-03 с ts X-34 (1508 м от S1, расчёта нет) "
+            "и X-33 (1490 м, первое ближе 1500 м) учитываются (DD-LATE-NEWER).",
+            "Расчёт вызвало сообщение старше «сейчас» на 33 с — больше 30 с: отказ stale_telemetry (R-STALE). "
+            "Разность целых ts от формулы расстояния не зависит (A-THRESHOLD). Без устаревания была бы "
+            "рекомендация (S1 занята до X+228, S2 свободнее, выигрыш больше 60 с), так что no_gain не применим.",
+        ])
+    return s
+
+
 def p_on_change():
     """Очередь S1 меняется временем, затем составом и порядком; на каждой точке последняя публикация актуальна."""
     s = Scenario(
@@ -418,6 +515,9 @@ SCENARIOS = {
     "r-wait-last-before-us": r_wait_last_before_us,
     "r-once-per-ride": r_once_per_ride,
     "r-stale-telemetry": r_stale_telemetry,
+    "r-stale-33": r_stale_33,
+    "r-no-gain-57": r_no_gain_57,
+    "r-move-next-fix": r_move_next_fix,
     "p-on-change": p_on_change,
     "p-no-repeat": p_no_repeat,
 }

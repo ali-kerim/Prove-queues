@@ -327,6 +327,56 @@ def q_horizon_edge():
     return s
 
 
+def q_horizon_1794():
+    s = Scenario(
+        "q-horizon-1794",
+        title="Горизонт очереди 30 мин: машина с приездом через 1794 с ещё в очереди",
+        source="rules/spec.md: Q-HORIZON, K-HORIZON (30 мин = 1800 с), A-THRESHOLD (время — на 6 с от порога, "
+               "больше допуска 5,59 с и не меньше 5 с). Решение с горизонтом 1790 с её бы исключило")
+    s.msg("T-01", T0, pos("S1", 17940), 36)
+    qcheck(s, "Q-HORIZON:q-horizon-1794:inside-6s", ["Q-HORIZON", "Q-MEMBERS", "Q-ETA-TO", "Q-START", "T-NOW", "T-AT"], "S1", [
+        "T-01 в 17 940 м от S1, едет к станции (ST-TO): приезд через 17 940 / 10 = 1794 с, eta = T0 + 1794 с "
+        "(Q-ETA-TO). «Сейчас» — T0, горизонт — T0 + 1800 с (Q-HORIZON, K-HORIZON).",
+        "Приезд на 6 с раньше границы горизонта — T-01 в очереди; станция свободна, ожидания нет. Допуск 5,59 с "
+        "(2 с + 0,2 % от 1794 с) меньше зазора 6 с (A-THRESHOLD): при любой формуле расстояния приезд внутри "
+        "горизонта. Горизонт короче 30 мин (например, 1790 с) оставил бы очередь S1 пустой.",
+    ])
+    return s
+
+
+def st_dist_lon():
+    s = Scenario(
+        "st-dist-lon",
+        title="Расстояние по координатам учитывает долготу: машина восточнее станции S4; очередь S4 публикуется",
+        source="rules/spec.md: ST-DIST (расстояние по прямой между координатами), Q-ETA-TO, R-TRIGGER, P-ON-CHANGE; "
+               "A-ROUNDING: точка не на меридиане станций — допуск 2 с + 0,5 %")
+    s4 = STATION_M["S4"]
+    s.stand("T-31", T0, s4 + 15, until=T0 + 9)  # стоит в 15 м от S4: занимает её в T0
+    qcheck(s, "P-ON-CHANGE:st-dist-lon:s4-occupant", ["P-ON-CHANGE", "Q-OCCUPANT", "OC-OCCUPY", "ST-AT", "T-NOW", "T-AT"], "S4", [
+        "T-31 (закреплена за S4) стоит в 15 м от S4 со скоростью 0 (ST-AT): занимает свободную S4 в T0 (OC-OCCUPY). "
+        "В очереди S4 одна запись: eta null, начало T0, free_at T0 + 230 с, ожидание 0 (Q-OCCUPANT).",
+        "Очередь S4 изменилась — её надо опубликовать (P-ON-CHANGE): решение, которое не публикует очередь "
+        "какой-то станции (например, последней в списке), здесь отклоняется.",
+    ])
+    s.msg("T-32", T0 + 10, s4, 36, east=2000)  # на широте S4, в 2000 м к востоку; первое сообщение, едет
+    qcheck(s, "ST-DIST:st-dist-lon:east-of-s4", ["ST-DIST", "Q-ETA-TO", "Q-ORDER", "Q-START", "Q-WAIT", "Q-FREE", "T-NOW", "T-AT"], "S4", [
+        "T-32 (S4) присылает первое сообщение в T0 + 10 с на широте S4, в 2000 м к востоку от неё, со скоростью "
+        "36 км/ч: не «на станции» — состояние «к станции» (ST-TO). Расстояние до S4 по координатам — 2000 м "
+        "(ST-DIST): приезд через 200 с, в T0 + 210 с (Q-ETA-TO; сообщение с ts = «сейчас», A-ETA-BASE).",
+        "S4 занята T-31 до T0 + 230 с: T-32 начинает в T0 + 230 с, ждёт 20 с, освобождает в T0 + 460 с "
+        "(Q-START, Q-WAIT, Q-FREE). Решение, которое не учитывает долготу, получит расстояние 0 и приезд «сейчас».",
+        "Допуск 2 с + 0,5 % (A-ROUNDING): вдоль параллели эллипсоид на 49° даёт на ~0,3 % больше сферы 6371 км.",
+    ])
+    s.check(
+        id="R-TRIGGER:st-dist-lon:far-no-decision", rules=["R-TRIGGER", "R-PUBLISH", "ST-DIST"],
+        kind="decisions", unit_uuid="*", after_line=mark(s),
+        why=[
+            "T-32 в 2000 м от своей S4 — дальше 1500 м: расчёта рекомендации нет, decision.v1 пуст (R-TRIGGER, "
+            "R-PUBLISH). Решение без долготы сочло бы её ближе 1500 м и выдало бы решение.",
+        ])
+    return s
+
+
 def q_stale_fresh_edge():
     s = Scenario(
         "q-stale-fresh-edge",
@@ -539,7 +589,7 @@ def run_smoke():
 
 
 SCENARIOS = {f.__name__.replace("_", "-"): f for f in (
-    st_still_threshold, st_at_radius, st_unload_cycle, st_speed_eta,
+    st_still_threshold, st_at_radius, st_unload_cycle, st_speed_eta, st_dist_lon,
     oc_free_exit, oc_free_230_silent, oc_wait_order, oc_wait_handover,
-    q_horizon_edge, q_stale_fresh_edge, q_stale_return,
+    q_horizon_edge, q_horizon_1794, q_stale_fresh_edge, q_stale_return,
     t_now_max, dd_late_newer, dd_ignore_same_ts, dd_ignore_old_far, in_bad_line, run_smoke)}

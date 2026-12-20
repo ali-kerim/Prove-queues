@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .geo import STATION_M, lat_from_m, LON
+from .geo import STATION_M, lat_from_m, lon_from_m, LON
 from .reference import fill_check
 
 BASE_SITE_PATH = Path(__file__).resolve().parent.parent / "base-site.json"
@@ -41,13 +41,15 @@ class Scenario:
         return STATION_M[station] + north
 
     # --- сообщения ---
-    def _line(self, unit, ts, m, speed_kmh):
-        return json.dumps({"unit_uuid": unit, "ts": ts, "lat": lat_from_m(m),
-                           "lon": LON, "speed_kmh": speed_kmh})
+    def _line(self, unit, ts, m, speed_kmh, east=0):
+        lat = lat_from_m(m)
+        return json.dumps({"unit_uuid": unit, "ts": ts, "lat": lat,
+                           "lon": lon_from_m(east, lat) if east else LON, "speed_kmh": speed_kmh})
 
-    def msg(self, unit, ts, m, speed_kmh=0):
-        """Отдельное сообщение: машина в `m` метрах к северу от разгрузки."""
-        self._pending.append((ts, len(self._pending), self._line(unit, ts, m, speed_kmh)))
+    def msg(self, unit, ts, m, speed_kmh=0, east=0):
+        """Отдельное сообщение: машина в `m` метрах к северу от разгрузки и в `east` м к востоку от меридиана
+        станций (east ≠ 0 — только для сценария на долготу: допуск в нём шире, A-ROUNDING)."""
+        self._pending.append((ts, len(self._pending), self._line(unit, ts, m, speed_kmh, east)))
 
     def stand(self, unit, t0, m, until=None, speed_kmh=0):
         """Стоит: сообщения раз в секунду с t0 до `until` включительно (без until — одно)."""

@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "scenario": "r-stale-33",
+  "title": "Расчёт по сообщению старше «сейчас» на 33 с: отказ stale_telemetry",
+  "source": "R-STALE: старше «сейчас» больше чем на 30 с — rejected, stale_telemetry. A-THRESHOLD: разность целых ts от формулы не зависит, её можно ставить у самого порога",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-STALE:r-stale-33:rejected-33s",
+      "rules": [
+        "R-STALE",
+        "R-TRIGGER",
+        "R-PUBLISH",
+        "T-NOW",
+        "T-AT",
+        "DD-LATE-NEWER",
+        "A-THRESHOLD"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 225,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "at",
+        "result",
+        "reason"
+      ],
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "rejected",
+          "reason": "stale_telemetry"
+        }
+      ],
+      "why": [
+        "Как в r-stale-telemetry, но опоздания 34 и 33 с: сообщения T-03 с ts X-34 (1508 м от S1, расчёта нет) и X-33 (1490 м, первое ближе 1500 м) учитываются (DD-LATE-NEWER).",
+        "Расчёт вызвало сообщение старше «сейчас» на 33 с — больше 30 с: отказ stale_telemetry (R-STALE). Разность целых ts от формулы расстояния не зависит (A-THRESHOLD). Без устаревания была бы рекомендация (S1 занята до X+228, S2 свободнее, выигрыш больше 60 с), так что no_gain не применим."
+      ]
+    }
+  ]
+}

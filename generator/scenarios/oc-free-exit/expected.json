@@ -42,7 +42,10 @@
             "eta": null,
             "service_start": "2026-09-15T12:00:00Z",
             "free_at": "2026-09-15T12:03:50Z",
-            "wait_seconds": 0
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
           },
           {
             "unit_uuid": "T-02",

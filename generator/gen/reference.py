@@ -29,6 +29,10 @@ FRESH_S = 30  # K-FRESH
 MIN_GAIN_S = 60  # K-GAIN
 GAIN_EPS_S = 1e-6  # выигрыш ровно 60 с у симметричной машины может выйти 59,9999999 из-за плавающей точки
 SYMMETRIC_M = 0.1  # «строго посередине» (A-THRESHOLD): разница расстояний не больше 10 см
+EXACT_GAIN_TOL_S = 1  # выигрыш, не зависящий от формулы расстояния: остаётся только округление до секунды
+# У занявшей станцию ожидание ровно 0 (Q-OCCUPANT) при любом прочтении. Момент занятия точным не делаем:
+# при передаче станции решение вправе взять момент освобождения, а не следующее сообщение ждущей (A-WHO-OCCUPIES).
+OCC_EXACT = ["wait_seconds"]
 ENTRY_FIELDS = ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]
 
 
@@ -95,6 +99,9 @@ class Model:
         self.changed = {sid: False for sid in self.stations}  # последнее учтённое сообщение изменило состав/порядок
         self.snap_full = {sid: [] for sid in self.stations}  # очередь с точностью до секунды после последнего сообщения
         self.repeat_chances = {sid: 0 for sid in self.stations}  # учтённых сообщений, после которых очередь не изменилась
+        lons = {p["lon"] for p in list(self.stations.values()) + [self.unload]}
+        self._meridian = lons.pop() if len(lons) == 1 else None
+        self.off_meridian = self._meridian is None  # во входе есть точка не на меридиане станций (A-ROUNDING)
 
     # --- вход ---
     def feed(self, text):
@@ -114,6 +121,8 @@ class Model:
         if first:
             u = self.units[uid] = _Unit(self.own[uid])
         u.ts, u.lat, u.lon = ts, msg["lat"], msg["lon"]
+        if msg["lon"] != self._meridian:
+            self.off_meridian = True
         if self.now is None or ts > self.now:  # T-NOW: только растёт
             self.now = ts
         self._step(uid, u, msg["speed_kmh"])
@@ -224,7 +233,7 @@ class Model:
         if now - u.ts > FRESH_S:  # R-STALE
             rec = {"unit_uuid": uid, "at": iso(now), "result": "rejected", "reason": "stale_telemetry"}
             u.rec = False
-            info["tol"] = tolerance_s(0)
+            info["tol"] = tolerance_s(0, self.off_meridian)
             self.decisions.append({"record": rec, "info": info})
             return
         own = u.own
@@ -249,7 +258,14 @@ class Model:
         info["waits"] = [(s, c["wait"], c["raw"]) for s, c in cand.items()]
         info["best"] = best
         info["symmetric"] = best != own and abs(cand[own]["d"] - cand[best]["d"]) <= SYMMETRIC_M
-        info["tol"] = tolerance_s(max(t for _, t in info["deps"]))
+        # A-THRESHOLD: машина строго посередине, у обеих станций ожидание — по занявшим станцию машинам и
+        # больше нуля с запасом. Тогда выигрыш — разность их free_at (целые ts + 230) при любой формуле.
+        info["exact_gain"] = info["symmetric"] and all(
+            cand[s]["raw"] is not None and cand[s]["raw"] > tolerance_s(cand[s]["d"] / SPEED_MS, self.off_meridian)
+            and all(e["kind"] == "occ" for e in self.entries(s, exclude=uid)
+                    if e["eta"] is None or e["eta"] < u.ts + cand[s]["d"] / SPEED_MS)
+            for s in (own, best))
+        info["tol"] = tolerance_s(max(t for _, t in info["deps"]), self.off_meridian)
         u.rec = False
         if gain >= MIN_GAIN_S - GAIN_EPS_S and best != own:  # R-GAIN
             rec = {"unit_uuid": uid, "at": iso(now), "result": "recommended", "from_station": own,
@@ -273,6 +289,8 @@ def _entry_out(e):
            "service_start": iso(e["start"]), "free_at": iso(e["free"]), "wait_seconds": _num(e["wait"])}
     if e["kind"] == "wait":  # A-WAITER-ETA: eta и wait_seconds ждущей в радиусе не сравниваются
         out["skip"] = ["eta", "wait_seconds"]
+    if e["kind"] == "occ":  # Q-OCCUPANT: wait_seconds = 0 точно
+        out["exact"] = list(OCC_EXACT)
     return out
 
 
@@ -282,16 +300,18 @@ def _entry_key(e):
             _num(e["wait"]))
 
 
-def _tolerance(deps):
+def _tolerance(deps, off_meridian=False):
     """Допуск и объяснение по списку (машина, время в пути, с)."""
     if not deps:
         return tolerance_s(0), "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)"
     unit, t = max(deps, key=lambda d: d[1])
-    tol = tolerance_s(t)
+    tol = tolerance_s(t, off_meridian)
     if t == 0:
         return tol, "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)"
-    return tol, ("2 с + 0,2 %% × %g с: наибольшее время в пути среди машин, от которых зависят поля, "
-                 "— у %s (%g м / 10 м/с)" % (round(t, 2), unit, round(t * SPEED_MS, 1)))
+    share = ("0,5 %% (во входе есть точки не на меридиане станций: вдоль параллели формулы расходятся "
+             "сильнее, A-ROUNDING)" if off_meridian else "0,2 %%")
+    return tol, (("2 с + " + share + " × %g с: наибольшее время в пути среди машин, от которых зависят поля, "
+                  "— у %s (%g м / 10 м/с)") % (round(t, 2), unit, round(t * SPEED_MS, 1)))
 
 
 SPEC_KEYS = {"id", "rules", "kind", "station_uuid", "unit_uuid", "after_line", "compare", "tolerance_why", "why"}
@@ -330,7 +350,7 @@ def fill_check(site, lines, spec):
                              % (sid, n))
         info["gaps"] = [g for g in info["gaps"] if g[1] == sid]
         info["base_issues"] = [e["unit"] for e in ent if e["kind"] in ("move", "unload") and e["ts"] != now]
-        tol, why = _tolerance([(e["unit"], e["travel"]) for e in ent])
+        tol, why = _tolerance([(e["unit"], e["travel"]) for e in ent], m.off_meridian)
         entry_cmp = (spec.get("compare") or {}).get("entry", ENTRY_FIELDS)
         check.update(station_uuid=sid, after_line=n, checkpoint=iso(now),
                      compare={"publication": ["at"] if m.changed[sid] else [], "entry": entry_cmp},
@@ -342,7 +362,12 @@ def fill_check(site, lines, spec):
         check.update(unit_uuid=uid, after_line=n, checkpoint=iso(now))
         if picked:
             deps = [x for d in picked for x in d["info"]["deps"]]
-            tol, why = _tolerance(deps)
+            tol, why = _tolerance(deps, m.off_meridian)
+            gains = [d["info"] for d in picked if d["info"]["gain"] is not None]
+            if gains and all(g.get("exact_gain") for g in gains):
+                tol = EXACT_GAIN_TOL_S
+                why = ("1 с: машина строго посередине пары, ожидания у обеих станций — по занявшим их машинам, "
+                       "выигрыш — разность их free_at при любой формуле расстояния (A-THRESHOLD); 1 с — округление")
             check.update(compare=spec["compare"], tolerance_s=tol,
                          tolerance_why=spec.get("tolerance_why", why))
         check["expect"] = [d["record"] for d in picked]
@@ -357,7 +382,7 @@ def fill_check(site, lines, spec):
     else:
         raise ValueError("kind должен быть queue, decisions или no_repeat")
     check["why"] = spec["why"]
-    info["tol"] = check.get("tolerance_s", tolerance_s(0))
+    info["tol"] = check.get("tolerance_s", tolerance_s(0, m.off_meridian))
     return check, info
 
 

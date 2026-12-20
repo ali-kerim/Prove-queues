@@ -1,0 +1,146 @@
+{
+  "format": 1,
+  "scenario": "r-move-next-fix",
+  "title": "После рекомендации следующее сообщение машины не возвращает её в очередь своей станции",
+  "source": "R-MOVE: после рекомендации машина до конца обслуживания считается едущей к рекомендованной станции",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-GAIN:r-move-next-fix:recommended",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-PUBLISH",
+        "T-AT"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 206,
+      "checkpoint": "2026-09-15T12:05:01Z",
+      "compare": [
+        "at",
+        "result",
+        "from_station",
+        "to_station",
+        "gain_seconds"
+      ],
+      "tolerance_s": 4.89,
+      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (14470 м / 10 м/с)",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "recommended",
+          "from_station": "S1",
+          "to_station": "S2",
+          "gain_seconds": 78
+        }
+      ],
+      "why": [
+        "Как в r-gain-exact-60, но T-11 заняла S2 в X-80 и освободит в X+150: ожидание у S2 — 1 с, у S1 — 79 с.",
+        "Выигрыш 79 − 1 = 78 с не меньше 60: рекомендация S1 → S2 в момент X (R-GAIN, T-AT). Следующее сообщение T-03 в X+1 — тот же заезд, нового расчёта нет (R-TRIGGER): публикация одна (R-PUBLISH)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-move-next-fix:still-in-recommended",
+      "rules": [
+        "R-MOVE",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S2",
+      "after_line": 206,
+      "checkpoint": "2026-09-15T12:05:01Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.29,
+      "tolerance_why": "2 с + 0,2 % × 147.2 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (1472 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:05:01Z",
+        "queue": [
+          {
+            "unit_uuid": "T-11",
+            "eta": null,
+            "service_start": "2026-09-15T12:03:40Z",
+            "free_at": "2026-09-15T12:07:30Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          },
+          {
+            "unit_uuid": "T-03",
+            "eta": "2026-09-15T12:07:28Z",
+            "service_start": "2026-09-15T12:07:30Z",
+            "free_at": "2026-09-15T12:11:20Z",
+            "wait_seconds": 1.8
+          }
+        ]
+      },
+      "why": [
+        "В X+1 T-03 присылает следующее сообщение: она в 18 м севернее середины пары, 1472 м от S2. После рекомендации она до конца обслуживания едет к S2 и остаётся в её очереди (R-MOVE, Q-MEMBERS).",
+        "T-11 занимает S2 с X-80: free_at X+150 (Q-OCCUPANT). T-03: приезд (X+1) + 147,2 = X+148,2, раньше освобождения — начало X+150, ожидание 1,8 с, free_at X+380 (Q-ETA-TO, Q-START, Q-WAIT, Q-FREE)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-move-next-fix:still-not-in-own",
+      "rules": [
+        "R-MOVE",
+        "Q-MEMBERS",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 206,
+      "checkpoint": "2026-09-15T12:05:01Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:05:01Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:04:58Z",
+            "free_at": "2026-09-15T12:08:48Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "Следующее сообщение T-03 не возвращает её к своей S1: в очереди S1 одна T-01, занявшая станцию в X-2, free_at X+228 (R-MOVE, Q-OCCUPANT). Решение, которое на новом сообщении снова считает целью свою станцию, поставит T-03 в очередь S1."
+      ]
+    }
+  ]
+}
