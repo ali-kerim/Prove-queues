@@ -10,9 +10,9 @@
 
 ## Результат `prove` (без LLM, `PROOF_LLM=false`)
 
-Вердикт: `reject`; проверок `fail`: 43. Проверка из этого файла среди `fail`: да.
+Вердикт: `reject`; проверок `fail`: 44. Проверка из этого файла среди `fail`: да.
 
-Первые из 43 `fail`: `DD-IGNORE:dd-ignore-same-ts:ignored`, `DD-LATE-NEWER:dd-late-newer:late-accepted`, `IN-BAD-LINE:in-bad-line:after-truncated`, `IN-BAD-LINE:in-bad-line:several`, `Q-STALE-OCC:oc-free-230-silent:occupant-stale`, `OC-WAIT:oc-free-230-silent:waiting-in-radius`, ...
+Первые из 44 `fail`: `DD-IGNORE:dd-ignore-same-ts:ignored`, `DD-LATE-NEWER:dd-late-newer:late-accepted`, `IN-BAD-LINE:in-bad-line:after-truncated`, `IN-BAD-LINE:in-bad-line:several`, `Q-STALE-OCC:oc-free-230-silent:occupant-stale`, `OC-WAIT:oc-free-230-silent:waiting-in-radius`, ...
 
 ## Дифф относительно `solutions/good`
 

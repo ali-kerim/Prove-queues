@@ -450,6 +450,28 @@ def dd_ignore_same_ts():
     return s
 
 
+def dd_ignore_old_far():
+    s = Scenario(
+        "dd-ignore-old-far",
+        title="Старое сообщение машины с далёкими координатами в конце потока игнорируется целиком: очередь после него не меняется",
+        source="rules/spec.md: DD-IGNORE (ts не больше последнего учтённого ts той же машины), T-NOW, Q-ETA-TO")
+    s.stand("T-01", T0, pos("S1", 15), T0 + 10)
+    s.drive("T-02", T0, pos("S1", 2600), pos("S1", 2400), 36, until=T0 + 10)
+    s.flush()
+    s.late("T-02", 7, pos("S1", 4500), 36)  # ts = T0 + 3 с (меньше учтённого T0 + 10 с), 4500 м от S1
+    qcheck(s, "DD-IGNORE:dd-ignore-old-far:old-far", ["DD-IGNORE", "T-NOW", "Q-ETA-TO", "Q-START", "Q-WAIT", "Q-OCCUPANT", "T-AT"], "S1", [
+        "T-01 занимает S1 в T0 (стоит). T-02 едет к S1 со 2600 м; в T0 + 10 с она в 2500 м: приезд = T0 + 10 + 250 = "
+        "T0 + 260 с, позже освобождения станции (T0 + 230 с), начало = приезд, ожидания нет (Q-START, Q-WAIT).",
+        "Затем приходит сообщение T-02 с ts = T0 + 3 с (меньше последнего учтённого T0 + 10 с) и координатами в "
+        "4500 м от S1. Оно игнорируется целиком (DD-IGNORE): позиция T-02 остаётся прежней, «сейчас» не меняется.",
+        "Если бы старое сообщение принималось, позиция T-02 стала бы 4500 м, приезд — T0 + 3 + 450 = T0 + 453 с, "
+        "на 193 с позже допуска, и решение опубликовало бы такую очередь сразу после этого сообщения. При верной "
+        "обработке после него ничего не публикуется, и последняя публикация до контрольной точки — прежняя: "
+        "приезд T-02 в T0 + 260 с.",
+    ])
+    return s
+
+
 # --- IN-BAD-LINE ------------------------------------------------------------------------------------
 
 def in_bad_line():
@@ -512,4 +534,4 @@ SCENARIOS = {f.__name__.replace("_", "-"): f for f in (
     st_still_threshold, st_at_radius, st_unload_cycle, st_speed_eta,
     oc_free_exit, oc_free_230_silent, oc_wait_order, oc_wait_handover,
     q_horizon_edge, q_stale_fresh_edge, q_stale_return,
-    t_now_max, dd_late_newer, dd_ignore_same_ts, in_bad_line, run_smoke)}
+    t_now_max, dd_late_newer, dd_ignore_same_ts, dd_ignore_old_far, in_bad_line, run_smoke)}
