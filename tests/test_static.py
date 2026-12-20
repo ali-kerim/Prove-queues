@@ -2,6 +2,7 @@
 tests/fake_llm.py, настоящий claude -p не вызывается. Запуск: bash tests/run_wsl.sh"""
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -408,6 +409,58 @@ class Summary(StaticBase):
             self.assertTrue(os.path.isfile(os.path.join(self.out_dir, "work", d, "prompt.txt")), d)
         with open(os.path.join(self.out_dir, "work", "llm", "llm.stdout"), encoding="utf-8") as f:
             self.assertIn("total_cost_usd", f.read())  # журнал первой попытки не стёрт повтором
+
+    def prompt_ids(self, d):
+        with open(os.path.join(self.out_dir, "work", d, "prompt.txt"), encoding="utf-8") as f:
+            head = f.read().split("=== ")[0]
+        return re.findall(r"^- (\S+)$", head, re.M)
+
+    def test_partial_answer_is_retried_for_missing_checks_only(self):
+        # случай ревьюера: оборванный ответ с единственным pass по SV-PYTHON. Раньше это «есть доказательство»,
+        # повтора не было, а проверки Kafka оставались непроверенными
+        v = self.llm("static_ok", mode="partialonce", scenarios=self.empty_scenarios(), env=self.paid("partialonce"))
+        self.assertAccept(v)
+        self.assertEqual(self.llm_calls(), 2)
+        text = self.summary()
+        self.assertIn("Проверки LLM (статические и углы): проверено 10, не проверено 0", text)
+        self.assertNotIn("проверки кода не закрыты", text)
+        self.assertIn("SV-PYTHON:static", self.prompt_ids("llm"))
+        second = self.prompt_ids("llm-2")
+        self.assertNotIn("SV-PYTHON:static", second)  # закрытую проверку не спрашиваем снова
+        self.assertEqual(len(second), 9)
+
+    def test_defect_in_missing_check_is_found_by_retry(self):
+        # SV-KAFKA-IN в первой попытке не отвечена; повтор по пропуску находит чтение файла вместо Kafka
+        v = self.llm("static_file_input", mode="partialonce", scenarios=self.empty_scenarios(),
+                     env=self.paid("partialonce"))
+        self.assertReject(v, "SV-KAFKA-IN")
+        self.assertEqual(self.llm_calls(), 2)
+
+    def test_merge_keeps_real_first_result(self):
+        from proof.summary import merge_llm
+        ok = {"id": "A", "status": "pass", "detail": "ok", "llm": True}
+        bad = {"id": "B", "status": "fail", "detail": "x", "llm": True}
+        gap = {"id": "C", "status": "pass", "detail": "не проверено", "why": "llm-fail", "llm": True}
+        keep = {"id": "D", "status": "pass", "detail": "не проверено", "why": "llm-budget", "llm": True}
+        again = [dict(ok, status="fail", detail="иначе"), dict(bad, status="pass"),
+                 dict(gap, why=None, detail="закрыто"), dict(keep, why=None), {"id": "E", "status": "fail",
+                 "detail": "новое", "llm": True}]
+        out = {c["id"]: c for c in merge_llm([ok, bad, gap, keep], again)}
+        self.assertEqual((out["A"]["status"], out["A"]["detail"]), ("pass", "ok"))  # первая попытка не перезаписана
+        self.assertEqual(out["B"]["status"], "fail")
+        self.assertEqual(out["C"]["detail"], "закрыто")  # пропуск закрыт повтором
+        self.assertEqual(out["D"]["why"], "llm-budget")  # бюджет кончился: не трогаем
+        self.assertEqual(out["E"]["status"], "fail")  # настоящий fail повтора по новому id не теряется
+
+    def test_gaps_left_after_retry_are_reported_not_rejected(self):
+        # модель оба раза обрывает ответ: решение принимается (частичный пропуск не отказывает),
+        # но сводка прямо говорит, какие проверки кода не закрыты
+        v = self.llm("static_ok", mode="partial", scenarios=self.empty_scenarios(), env=self.paid("partial"))
+        self.assertAccept(v)
+        self.assertEqual(self.llm_calls(), 2)
+        text = self.summary()
+        self.assertIn("проверки кода не закрыты (9 из 10)", text)
+        self.assertIn("SV-KAFKA-IN:static", text)
 
     def test_llm_failure_retried_once_not_forever(self):
         v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(), env=self.paid("nofile"))

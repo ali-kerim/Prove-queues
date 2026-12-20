@@ -28,6 +28,32 @@ def has_evidence(checks):
     return any(is_evidence(c) for c in checks)
 
 
+# Причины «не проверено», при которых повторный вызов LLM может помочь: сбой или оборванный ответ,
+# нехватка времени. Бюджет денег кончился или ссылка не подтвердилась — повтор не поможет.
+RETRYABLE_WHY = ("llm-fail", "llm-partial", "llm-time")
+
+
+def llm_gaps(checks):
+    """id проверок кода (LLM), которые не выполнены и которые есть смысл повторить."""
+    return [c["id"] for c in checks if c.get("llm") and c.get("why") in RETRYABLE_WHY]
+
+
+def merge_llm(first, again):
+    """Первая попытка, в которой пропуски закрыты ответами повтора. Настоящий результат первой
+    попытки (pass с обоснованием или fail) не перезаписывается; fail повтора по id, которого
+    в первой не было, добавляется."""
+    new = {c["id"]: c for c in again if is_evidence(c)}
+    out = []
+    for c in first:
+        if c.get("why") in RETRYABLE_WHY and c["id"] in new:
+            out.append(new.pop(c["id"]))
+        else:
+            new.pop(c["id"], None)
+            out.append(c)
+    out += [c for c in new.values() if c["status"] == "fail"]
+    return out
+
+
 def reason(code):
     return WHY_TEXT.get(code, code)
 
@@ -69,4 +95,9 @@ def build_summary(checks, verdict, elapsed):
                      "как непроверенное (PROVE-COMPLETE).")
     elif unchecked:
         lines.append("ВНИМАНИЕ: часть проверок не выполнена, подробности выше.")
+    open_code = [c["id"] for c in llm_skipped]
+    if open_code and has_evidence(checks):
+        lines.append(f"ВНИМАНИЕ: проверки кода не закрыты ({len(open_code)} из {len(llm)}): "
+                     + ", ".join(open_code) + ". Дефекты Kafka и поведения сценарии не видят: "
+                     "accept здесь значит «в выполненных проверках дефектов не найдено».")
     return "\n".join(lines) + "\n"
