@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "scenario": "st-unload-cycle",
+  "title": "Машина обслужилась, уехала к разгрузке, разгрузилась и едет обратно: приезд считается через разгрузку, пока она в радиусе точки разгрузки",
+  "source": "rules/spec.md: ST-UNLOAD, ST-TO, Q-ETA-UNLOAD, Q-ETA-TO, Q-MEMBERS",
+  "site": "base",
+  "checks": [
+    {
+      "id": "ST-UNLOAD:st-unload-cycle:to-unload",
+      "rules": [
+        "ST-UNLOAD",
+        "Q-ETA-UNLOAD",
+        "Q-MEMBERS",
+        "OC-FREE-EXIT",
+        "ST-DIST",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 142,
+      "checkpoint": "2026-09-15T12:02:21Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 3.8,
+      "tolerance_why": "2 с + 0,2 % × 898.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (8985 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:02:21Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:17:20Z",
+            "service_start": "2026-09-15T12:17:20Z",
+            "free_at": "2026-09-15T12:21:10Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 заняла S1 в T0 и вышла из радиуса 50 м раньше чем через 230 с — обслужилась и едет к разгрузке: «к разгрузке» (ST-UNLOAD). Станция освободилась в момент выхода из радиуса (OC-FREE-EXIT).",
+        "«К разгрузке» остаётся в очереди своей станции (Q-MEMBERS). Сообщение в 40 с после выезда: T-01 в 3985 м от точки разгрузки. Приезд = (3985 + 5000) / 10 = 898,5 с после сообщения: путь до точки разгрузки плюс путь от неё до S1 (5000 м), разгрузка мгновенная (Q-ETA-UNLOAD). Скорость из телеметрии не используется (ST-SPEED).",
+        "Станция свободна: service_start = eta, wait_seconds = 0, free_at = +230 с (Q-START, Q-WAIT, Q-FREE)."
+      ]
+    },
+    {
+      "id": "Q-ETA-UNLOAD:st-unload-cycle:inside-unload-radius",
+      "rules": [
+        "Q-ETA-UNLOAD",
+        "ST-TO",
+        "ST-UNLOAD",
+        "ST-DIST",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 302,
+      "checkpoint": "2026-09-15T12:05:01Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 3.01,
+      "tolerance_why": "2 с + 0,2 % × 503.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (5035 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:05:01Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:13:25Z",
+            "service_start": "2026-09-15T12:13:25Z",
+            "free_at": "2026-09-15T12:17:15Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 доехала до точки разгрузки (последнее сообщение в 10 м от неё) и развернулась: следующее сообщение в 35 м от точки разгрузки — ещё внутри радиуса 50 м.",
+        "«К станции» начинается, когда машина вышла из радиуса точки разгрузки (ST-TO); пока она внутри — «к разгрузке» (ST-UNLOAD). Приезд = (35 + 5000) / 10 = 503,5 с после сообщения (Q-ETA-UNLOAD). По формуле «к станции» было бы 496,5 с — на 7 с меньше допуска."
+      ]
+    },
+    {
+      "id": "ST-TO:st-unload-cycle:to-station",
+      "rules": [
+        "ST-TO",
+        "Q-ETA-TO",
+        "ST-DIST",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 402,
+      "checkpoint": "2026-09-15T12:06:41Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.49,
+      "tolerance_why": "2 с + 0,2 % × 246.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (2465 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:06:41Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:10:48Z",
+            "service_start": "2026-09-15T12:10:48Z",
+            "free_at": "2026-09-15T12:14:38Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Дальше T-01 выходит из радиуса 50 м точки разгрузки (в 60 м от неё): состояние «к станции» (ST-TO).",
+        "Через 100 с после поворота T-01 в 2535 м от точки разгрузки, то есть в 2465 м от S1. Приезд = 2465 / 10 = 246,5 с после сообщения (Q-ETA-TO); путь через разгрузку больше не добавляется. Станция свободна, ожидания нет (Q-START, Q-WAIT)."
+      ]
+    }
+  ]
+}

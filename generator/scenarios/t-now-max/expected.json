@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "scenario": "t-now-max",
+  "title": "Первое сообщение другой машины пришло с ts меньше «сейчас»: «сейчас» не уменьшается, at публикации — наибольший ts",
+  "source": "rules/spec.md: T-NOW (пункты 3 и 5), T-AT, T-EVENT, DD-LATE-NEWER (опоздавшее первое сообщение учитывается)",
+  "site": "base",
+  "checks": [
+    {
+      "id": "T-NOW:t-now-max:late-first-message",
+      "rules": [
+        "T-NOW",
+        "T-AT",
+        "T-EVENT",
+        "DD-LATE-NEWER",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "T-ISO"
+      ],
+      "kind": "queue",
+      "station_uuid": "S3",
+      "after_line": 22,
+      "checkpoint": "2026-09-15T12:00:20Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:20Z",
+        "queue": [
+          {
+            "unit_uuid": "T-21",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:10Z",
+            "free_at": "2026-09-15T12:04:00Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 (S1) шлёт по сообщению в секунду до T0 + 20 с: «сейчас» — T0 + 20 с. Затем приходит первое сообщение T-21 (S3) с ts = T0 + 10 с — позже «сейчас» на 10 с (опоздание не больше 60 с, IN-FORMAT).",
+        "Сообщение учитывается: T-21 на станции, станция свободна — занимает её в T0 + 10 с, free_at = T0 + 240 с (OC-OCCUPY, Q-OCCUPANT). «Сейчас» не уменьшается (T-NOW, пункт 3): оно остаётся T0 + 20 с.",
+        "at публикации S3 — «сейчас» на момент расчёта, то есть T0 + 20 с, а не ts сообщения (T-AT, T-NOW, пункт 5). Время — по событиям, по часам компьютера оно не получилось бы (T-EVENT)."
+      ]
+    }
+  ]
+}

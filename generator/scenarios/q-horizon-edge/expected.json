@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "scenario": "q-horizon-edge",
+  "title": "Горизонт очереди 30 мин: машина с приездом через 1780 с в очереди, через 1820 с — нет; через 40 с обе внутри",
+  "source": "rules/spec.md: Q-HORIZON, K-HORIZON, A-THRESHOLD (время — на 20 с от порога, больше допуска и не меньше 5 с)",
+  "site": "base",
+  "checks": [
+    {
+      "id": "Q-HORIZON:q-horizon-edge:one-inside",
+      "rules": [
+        "Q-HORIZON",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 2,
+      "checkpoint": "2026-09-15T12:00:00Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 5.56,
+      "tolerance_why": "2 с + 0,2 % × 1780 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (17800 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:29:40Z",
+            "service_start": "2026-09-15T12:29:40Z",
+            "free_at": "2026-09-15T12:33:30Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 в 17 800 м от S1 (приезд через 1780 с), T-02 — в 18 200 м (через 1820 с); «сейчас» T0; горизонт — T0 + 1800 с (Q-HORIZON).",
+        "Приезд T-01 на 20 с раньше границы горизонта — она в очереди: eta = T0 + 1780 с, станция свободна, ожидания нет. Приезд T-02 на 20 с позже границы — в очередь не попадает. Допуск — 5,56 с, зазор 20 с его перекрывает (A-THRESHOLD)."
+      ]
+    },
+    {
+      "id": "Q-START:q-horizon-edge:both-inside",
+      "rules": [
+        "Q-HORIZON",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 82,
+      "checkpoint": "2026-09-15T12:00:40Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 5.56,
+      "tolerance_why": "2 с + 0,2 % × 1780 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (17800 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:40Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:29:40Z",
+            "service_start": "2026-09-15T12:29:40Z",
+            "free_at": "2026-09-15T12:33:30Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:30:20Z",
+            "service_start": "2026-09-15T12:33:30Z",
+            "free_at": "2026-09-15T12:37:20Z",
+            "wait_seconds": 190
+          }
+        ]
+      },
+      "why": [
+        "Через 40 с обе машины приблизились на 400 м, «сейчас» — T0 + 40 с, горизонт сдвинулся на те же 40 с. Приезд T-01 — через 1740 с, T-02 — через 1780 с: обе внутри горизонта (Q-HORIZON) — T-02 вошла в очередь.",
+        "T-01 приезжает в T0 + 1780 с, освобождает в T0 + 2010 с; T-02 приезжает на 40 с позже, в T0 + 1820 с, и ждёт до T0 + 2010 с — 190 с (Q-START, Q-WAIT)."
+      ]
+    }
+  ]
+}
