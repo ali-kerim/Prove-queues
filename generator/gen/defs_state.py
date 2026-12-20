@@ -279,7 +279,15 @@ def oc_wait_handover():
         "T-02 должна начать в T0 + 230 с (после T-01) и закончить в T0 + 460 с (Q-START, Q-FREE); eta и "
         "wait_seconds ждущей не проверяются (A-WAITER-ETA).",
     ])
-    s.drive("T-01", T0 + 65, pos("S1", 15) - 40, 0, 36, until=T0 + 66)  # в T0 + 65 с в 55 м от S1: вышла из радиуса
+    s.drive("T-01", T0 + 65, pos("S1", 15) - 40, 0, 36, until=T0 + 65)  # в T0 + 65 с в 55 м от S1: вышла из радиуса
+    qcheck(s, "Q-START:oc-wait-handover:release", ["OC-FREE-EXIT", "OC-WAIT", "Q-START", "Q-FREE", "A-WAITER-ETA", "T-NOW", "T-AT"], "S1", [
+        "Сообщение T-01 в T0 + 65 с — в 55 м от S1: станция освобождена в T0 + 65 с (OC-FREE-EXIT). T-02 ещё "
+        "не заняла её (её следующее сообщение позже), поэтому остаётся ждущей.",
+        "Обслуживание T-02 начинается не раньше освобождения станции: service_start = T0 + 65 с, а не T0 + 10 с "
+        "(приезд), free_at = T0 + 295 с (Q-START, Q-FREE): два обслуживания не перекрываются.",
+    ])
+    _p65 = pos("S1", 15) - 40
+    s.drive("T-01", T0 + 66, _p65 + (10 if _p65 <= 0 else -10), 0, 36, until=T0 + 66)  # 36 км/ч = 10 м/с, к разгрузке
     s.stand("T-02", T0 + 66, pos("S1", 10), T0 + 66)  # сообщения в T0 + 65 нет: A-WHO-OCCUPIES
     qcheck(s, "OC-FREE-EXIT:oc-wait-handover:handover", ["OC-FREE-EXIT", "OC-OCCUPY", "ST-UNLOAD", "Q-OCCUPANT", "Q-ETA-UNLOAD", "Q-ORDER", "T-NOW", "T-AT"], "S1", [
         "T-01 вышла из радиуса S1 в T0 + 65 с (в 55 м) — станция свободна (OC-FREE-EXIT), T-01 «к разгрузке» "

@@ -297,8 +297,10 @@ def _distance_m(lat1, lon1, lat2, lon2):
 
 
 def _exit_times(telemetry_path, stations):
-    """{(машина, станция): [ts сообщений вне радиуса станции]} по входу; нужен «наблюдаемый выход»."""
-    out = {}
+    """{(машина, станция): [ts принятых сообщений вне радиуса станции]} по входу; нужен «наблюдаемый выход».
+    Принято только сообщение с ts строго больше прежнего принятого той же машины (DD-IGNORE):
+    повтор того же ts и старое сообщение игнорируются и выходом не считаются."""
+    out, last_ts = {}, {}
     try:
         with open(telemetry_path, encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -310,8 +312,12 @@ def _exit_times(telemetry_path, stations):
             uid, ts, lat, lon = m["unit_uuid"], m["ts"], m["lat"], m["lon"]
             if isinstance(ts, bool) or not all(isinstance(x, (int, float)) for x in (ts, lat, lon)):
                 continue
+            hash(uid)
         except (ValueError, KeyError, TypeError):
             continue
+        if uid in last_ts and ts <= last_ts[uid]:
+            continue
+        last_ts[uid] = ts
         for sid, (slat, slon) in stations.items():
             if _distance_m(lat, lon, slat, slon) >= RADIUS_M:
                 out.setdefault((uid, sid), []).append(ts)
@@ -368,6 +374,13 @@ def check_no_overlap(scenario, queue_pubs, read_errors, telemetry_path=None):
             if not isinstance(queue, list):
                 continue
             head = queue[0] if queue and isinstance(queue[0], dict) else None
+            if not isinstance(sid, str) or (head and not isinstance(head.get("unit_uuid"), str)):
+                # Идентификатор не строка: сравнивать эту публикацию нечем. Это формат выхода
+                # решения (fail), а не сбой prove; остальные проверки сценария не теряются.
+                field = "station_uuid" if not isinstance(sid, str) else "queue[0].unit_uuid"
+                bad.append(f"queue.v1 #{n}: поле {field} не строка: "
+                           f"{json.dumps(pub.get('station_uuid') if field == 'station_uuid' else head.get('unit_uuid'), ensure_ascii=False)}")
+                continue
             prev = last_head.get(sid)
             last_head[sid] = head
             if not (prev and head and prev.get("eta") is None and prev.get("unit_uuid") != head.get("unit_uuid")):
@@ -375,7 +388,9 @@ def check_no_overlap(scenario, queue_pubs, read_errors, telemetry_path=None):
             begin, free, new_start = t(prev.get("service_start")), t(prev.get("free_at")), t(head.get("service_start"))
             if begin is None or free is None or new_start is None:
                 continue
-            exits = [x for x in outside.get((prev.get("unit_uuid"), sid), []) if x > begin]
+            at = t(pub.get("at"))
+            exits = [x for x in outside.get((prev.get("unit_uuid"), sid), [])
+                     if x > begin and (at is None or x <= at + EPS)]  # решение знало только о сообщениях до at
             free_by = min([free, *exits])  # exits: сообщения вне радиуса после занятия; берём ближайшее к free
             if new_start < free_by - tol:
                 bad.append(f"queue.v1 #{n} ({sid} на {pub.get('at')}): {head.get('unit_uuid')} начинает "
@@ -387,15 +402,34 @@ def check_no_overlap(scenario, queue_pubs, read_errors, telemetry_path=None):
     return cid, "pass", "начало обслуживания нигде не раньше освобождения станции прежней машиной"
 
 
+class CompareError(RuntimeError):
+    """Сбой отдельных проверок сценария (ошибка сценария или prove, не решения).
+    done — результаты проверок, которые отработали; failed — [(id, текст ошибки)]."""
+
+    def __init__(self, done, failed):
+        super().__init__("; ".join(f"{i}: {e}" for i, e in failed))
+        self.done, self.failed = done, failed
+
+
 def compare_scenario(expected, telemetry_path, workdir):
-    """Список проверок [(id, status, detail)] по выходу в workdir."""
+    """Список проверок [(id, status, detail)] по выходу в workdir.
+
+    Сбой одной проверки не стирает результаты остальных: уже найденные fail сохраняются,
+    а сбойные проверки возвращаются через CompareError (runner помечает их «не проверено»)."""
     scenario = expected["scenario"]
     queue_pubs, e1 = read_jsonl(f"{workdir}/queue.v1.jsonl")
     decision_pubs, e2 = read_jsonl(f"{workdir}/decision.v1.jsonl")
     errors = [f"queue.v1.jsonl: {e}" for e in e1] + [f"decision.v1.jsonl: {e}" for e in e2]
-    out = []
-    for spec in expected["checks"]:
+    out, failed = [], []
+
+    def attempt(cid, fn):
         try:
+            out.append(fn())
+        except Exception as e:  # noqa: BLE001  ошибка сценария или кода prove, не решения
+            failed.append((cid, f"{type(e).__name__}: {e}"))
+
+    for spec in expected["checks"]:
+        def one(spec=spec):
             if errors:
                 status, detail = "fail", "выход не разобран: " + "; ".join(errors[:3])
             elif spec["kind"] == "queue":
@@ -406,10 +440,13 @@ def compare_scenario(expected, telemetry_path, workdir):
                 status, detail = check_no_repeat(spec, queue_pubs)
             else:
                 raise ValueError(f"неизвестный kind {spec['kind']!r}")
-        except (KeyError, ValueError) as e:  # ошибка сценария, не решения
-            raise RuntimeError(f"сценарий {scenario}, проверка {spec.get('id')}: {e}") from e
-        out.append((spec["id"], status, detail))
-    out.append(check_at_within_input(scenario, max_input_ts(telemetry_path),
-                                     queue_pubs, decision_pubs, errors))
-    out.append(check_no_overlap(scenario, queue_pubs, errors, telemetry_path))
+            return spec["id"], status, detail
+        attempt(spec.get("id"), one)
+    attempt(f"T-AT:{scenario}:at-within-input",
+            lambda: check_at_within_input(scenario, max_input_ts(telemetry_path),
+                                          queue_pubs, decision_pubs, errors))
+    attempt(f"Q-START:{scenario}:no-overlap",
+            lambda: check_no_overlap(scenario, queue_pubs, errors, telemetry_path))
+    if failed:
+        raise CompareError(out, failed)
     return out
