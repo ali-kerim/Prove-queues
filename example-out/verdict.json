@@ -12,6 +12,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:dd-ignore-old-far:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "DD-IGNORE:dd-ignore-same-ts:ignored",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:10Z совпала (2 записей, допуск 2.5 с)"
@@ -22,6 +27,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:dd-ignore-same-ts:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "DD-LATE-NEWER:dd-late-newer:late-accepted",
       "status": "pass",
       "detail": "очередь S3 на 2026-09-15T12:00:21Z совпала (2 записей, допуск 3.99 с)"
@@ -30,6 +40,11 @@
       "id": "T-AT:dd-late-newer:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:dd-late-newer:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "IN-BAD-LINE:in-bad-line:after-truncated",
@@ -45,6 +60,11 @@
       "id": "T-AT:in-bad-line:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:in-bad-line:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "Q-STALE-OCC:oc-free-230-silent:occupant-stale",
@@ -67,6 +87,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:oc-free-230-silent:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "OC-FREE-EXIT:oc-free-exit:before-exit",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:25Z совпала (2 записей, допуск 2.35 с)"
@@ -80,6 +105,11 @@
       "id": "T-AT:oc-free-exit:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:oc-free-exit:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "OC-WAIT:oc-wait-handover:waiting",
@@ -97,6 +127,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:oc-wait-handover:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "Q-ORDER:oc-wait-order:two-waiting",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:20Z совпала (3 записей, допуск 2.0 с)"
@@ -105,6 +140,11 @@
       "id": "T-AT:oc-wait-order:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:oc-wait-order:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "P-NO-REPEAT:p-no-repeat:no-identical-in-row",
@@ -120,6 +160,11 @@
       "id": "T-AT:p-no-repeat:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:p-no-repeat:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "P-ON-CHANGE:p-on-change:time-shift-start",
@@ -142,6 +187,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:p-on-change:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "Q-HORIZON:q-horizon-edge:one-inside",
       "status": "fail",
       "detail": "очередь S1 на 2026-09-15T12:00:00Z: длина очереди: ожидали 1 (T-01), получили 2 (T-01, T-02)"
@@ -155,6 +205,11 @@
       "id": "T-AT:q-horizon-edge:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:q-horizon-edge:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "Q-STALE:q-stale-fresh-edge:age-30",
@@ -172,6 +227,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:q-stale-fresh-edge:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "Q-STALE:q-stale-return:excluded",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:31Z совпала (1 записей, допуск 2.0 с)"
@@ -185,6 +245,11 @@
       "id": "T-AT:q-stale-return:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:q-stale-return:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "R-GAIN:r-gain-exact-60:rec-on-threshold",
@@ -207,6 +272,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:r-gain-exact-60:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "R-GAIN:r-no-gain-below-60:rejected",
       "status": "pass",
       "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
@@ -220,6 +290,11 @@
       "id": "T-AT:r-no-gain-below-60:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-no-gain-below-60:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "R-ONCE:r-once-per-ride:one-decision-per-ride",
@@ -237,6 +312,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:r-once-per-ride:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "R-STALE:r-stale-telemetry:rejected",
       "status": "pass",
       "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
@@ -245,6 +325,11 @@
       "id": "T-AT:r-stale-telemetry:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-stale-telemetry:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "R-CHOOSE:r-tie-nearest:nearest-of-two-free",
@@ -262,6 +347,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:r-tie-nearest:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "R-WAIT:r-wait-last-before-us:recommended",
       "status": "pass",
       "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
@@ -275,6 +365,11 @@
       "id": "T-AT:r-wait-last-before-us:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-wait-last-before-us:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "RUN-FILES:run-smoke:queue-s1",
@@ -297,6 +392,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:run-smoke:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "ST-AT:st-at-radius:outside-radius",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:01:59Z совпала (1 записей, допуск 2.01 с)"
@@ -317,6 +417,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:st-at-radius:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "ST-SPEED:st-speed-eta:eta-by-k-speed",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:00Z совпала (3 записей, допуск 2.42 с)"
@@ -325,6 +430,11 @@
       "id": "T-AT:st-speed-eta:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:st-speed-eta:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "ST-AT:st-still-threshold:speed-1-0",
@@ -340,6 +450,11 @@
       "id": "T-AT:st-still-threshold:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:st-still-threshold:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "ST-UNLOAD:st-unload-cycle:to-unload",
@@ -362,6 +477,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:st-unload-cycle:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "T-NOW:t-now-max:late-first-message",
       "status": "pass",
       "detail": "очередь S3 на 2026-09-15T12:00:20Z совпала (1 записей, допуск 2.0 с)"
@@ -370,6 +490,11 @@
       "id": "T-AT:t-now-max:at-within-input",
       "status": "pass",
       "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:t-now-max:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
       "id": "Q-WAIT:tz-example:after-occupant",
@@ -387,6 +512,11 @@
       "detail": "at всех публикаций не позже наибольшего ts входа"
     },
     {
+      "id": "Q-START:tz-example:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "SV-PYTHON:static",
       "status": "pass",
       "detail": "Весь код src/vq на Python."
@@ -394,47 +524,47 @@
     {
       "id": "SV-KAFKA-IN:static",
       "status": "pass",
-      "detail": "src/vq/service.py:129 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."
+      "detail": "src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]) с IN_TOPIC=telemetry.v1."
     },
     {
       "id": "SV-STREAM:static",
       "status": "pass",
-      "detail": "src/vq/service.py:132 — while True, остановка только по KeyboardInterrupt."
+      "detail": "src/vq/service.py:82 — while True, выход только по KeyboardInterrupt."
     },
     {
       "id": "SV-KAFKA-OUT:static",
       "status": "pass",
-      "detail": "service.py:152 producer.produce(topic, key=key); engine отдаёт queue.v1 с ключом station_uuid (sid) и decision.v1 с ключом unit_uuid."
+      "detail": "service.py:101-103 публикует через producer.produce; engine.py:218 queue.v1 с ключом sid (станция), engine.py:233 decision.v1 с ключом u.uid."
     },
     {
       "id": "SV-PROCESSOR:static",
       "status": "pass",
-      "detail": "service.py:114 задан group.id, есть точка входа python -m vq.service (main)."
+      "detail": "service.py:64 задан group.id, есть main() и запуск python -m vq.service."
     },
     {
       "id": "SV-SAME-PATH:static",
       "status": "pass",
-      "detail": "run через vq.runner.run_file вызывает engine.handle_raw, как и консьюмер service.py:142."
+      "detail": "run -> runner.run_file (runner.py:143) и консьюмер (service.py:92) вызывают один Engine.handle_raw."
     },
     {
       "id": "T-EVENT:static",
       "status": "pass",
-      "detail": "Время берётся из ts сообщений (self.now = max ts); time.gmtime(t) в engine.py:22 только форматирует event-time, часы компьютера не используются."
+      "detail": "В engine.py модуль time используется только для форматирования iso(ts) через gmtime; now берётся из ts сообщений (engine.py:96). Часов компьютера нет."
     },
     {
       "id": "angle-delivery.md:commit-before-processing",
       "status": "pass",
-      "detail": "service.py:154-161: flush публикации, затем синхронный commit после обработки пачки."
+      "detail": "service.py:104-111 — producer.flush(), затем ручной синхронный commit после обработки пачки; автокоммит выключен."
     },
     {
       "id": "angle-restart.md:state-lost",
       "status": "pass",
-      "detail": "Состояние сохраняется в снимке (state.json, service.py:86) и загружается при старте; без снимка чтение с начала."
+      "detail": "Состояние сохраняется в снимок (service.py:36-42, загрузка на 53-57), без снимка чтение с начала топика (service.py:76)."
     },
     {
       "id": "angle-stream.md:json-crash",
       "status": "pass",
-      "detail": "service.py:141-146 — handle_raw (json.loads) в try/except Exception, цикл продолжается."
+      "detail": "engine.py:80-83 json.loads в try/except (ValueError, TypeError), а service.py:91-96 дополнительно ловит Exception; цикл продолжается."
     }
   ]
 }

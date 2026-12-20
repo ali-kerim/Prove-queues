@@ -1,0 +1,12 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"fail","ref":"src/vq/service.py:63","detail":"Сервис читает телеметрию из файла INPUT_FILE; консьюмера Kafka и подписки на telemetry.v1 в src/ нет."},
+{"id":"SV-STREAM:static","status":"fail","ref":"src/vq/service.py:64","detail":"Главный цикл — перебор строк файла; по концу файла сервис завершается (разовый прогон)."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:75 публикует через Producer топики queue.v1 (ключ station_uuid) и decision.v1 (ключ unit_uuid) из engine.py."},
+{"id":"SV-PROCESSOR:static","status":"fail","ref":"src/vq/service.py:20","detail":"GROUP объявлен, но консьюмера Kafka нет, group.id нигде не используется: обработка идёт без консьюмер-группы."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"И service.py:68, и runner.py:111 вызывают Engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time используется только для форматирования iso()."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Коммитов offset в коде нет; снимок сохраняется после публикации и flush."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в файл снимка и загружается при старте (service.py:52-56)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"engine.py:80 json.loads в try/except, плюс общий except в цикле service.py:69."}
+]}

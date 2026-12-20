@@ -1,6 +1,8 @@
-# Калибровка `prove` (issue #15)
+# Калибровка `prove` (issue #15, повторена после правок ревью)
 
-Измерение на 26 решениях из `solutions/`: `good`, `good-alt`, 19 копий `defect-n01…n19` и 5 копий `defect-k01…k05`. Реальный `claude -p --model sonnet`, отдельный API-ключ, потолок 10 USD, один вызов LLM на прогон с лимитом 1 USD. 2026-12-20, WSL, `main` на PR #34.
+Измерение на 26 решениях из `solutions/`: `good`, `good-alt`, 19 копий `defect-n01…n19` и 5 копий `defect-k01…k05`. Реальный `claude -p --model sonnet`, отдельный API-ключ, потолок 10 USD, один вызов LLM на прогон с лимитом 1 USD. 2026-12-20, WSL, `main` после PR #39.
+
+Это повторный прогон всей методики. Между первым и повторным изменилось следующее: `DEFECT.md` больше не кладётся в каталог, который видит модель; `prove` сравнивает `at` решений точно, отклоняет решение без единой реальной проверки и добавляет в каждый сценарий общую проверку `Q-START` (проверок у решения стало 113 вместо 87); `good` и все копии исправлены (старт ждущей машины не раньше освобождения станции). Результат прежний.
 
 ## Итоги
 
@@ -10,83 +12,82 @@
 | Ложно отклонены корректные решения | 0 из 6 прогонов (`good` ×3, `good-alt` ×3) |
 | Точность приёмки | 6 из 6 прогонов корректных решений — `accept`; 24 из 24 копий с дефектами — `reject` |
 | Без `rules/angles/` | пойманных 22 из 24 (92%): потеряны k02 и k05 |
-| Время прогона | 24–68 с в первом проходе (один выброс 144 с в прогоне без углов, см. ниже); лимит 600 с |
-| Цена вызова LLM | 0,065–0,092 USD при лимите 1 USD (запас в 11 раз и больше). Максимум 0,092 — пробный прогон `good` с холодным кэшем; самое большое по коду решение `good-alt` (`src/` 21,9 КБ) стоило 0,083 USD. Промпт у всех решений одинаков (около 19 КБ правил), код модель читает сама, поэтому цену определяют правила и число прочитанных файлов, а не размер решения |
-| Потрачено | около 4,4 USD из 10 (сумма по таблице ниже плюс три проверки бюджета) |
+| Время прогона | от 20 до 46 с; лимит 600 с |
+| Цена вызова LLM | 0,042–0,088 USD при лимите 1 USD (запас в 11 раз и больше) |
+| Потрачено | 4,16 USD за 56 вызовов (сумма по таблице ниже); с первой калибровкой (4,37 USD) около 8,5 из 10 |
 
-**Оговорка.** Копии с дефектами написаны мной (с агентами), и правила `prove` я калибровал на них же: цифры оценивают, насколько проверяющий видит известные дефекты, а не как он справится со скрытыми.
+**Оговорка.** Копии с дефектами написаны мной (с агентами), и правила `prove` я калибровал на них же: цифры оценивают, насколько проверяющий видит известные дефекты, а не как он справится со скрытыми. Повтор после правок показывает, что результат не зависел от подсказки `DEFECT.md` в каталоге модели, но не делает выборку независимой.
 
 ## Таблица по решениям
 
-Вердикт — первый проход; у `good` и `good-alt` — три прогона. Время и цена — первого прохода (у `good` — первого пробного, холодный запуск). «Без углов» — вердикт на копии правил без `rules/angles/`.
+Вердикт — первый проход; у `good` и `good-alt` — три прогона. Время и цена — первого прохода. «Без углов» — вердикт на копии правил без `rules/angles/`.
 
 | Решение | Вердикт (прогоны) | fail | Что поймало (первые) | Время | LLM, USD | Без углов |
 |---|---|---|---|---|---|---|
-| `defect-k01-json-outside-try` | reject | 1 | angle-stream.md:json-crash | 27 с | 0.081 | reject |
-| `defect-k02-commit-before-publish` | reject | 1 | angle-delivery.md:commit-before-processing | 27 с | 0.079 | accept |
-| `defect-k03-wallclock-timer` | reject | 1 | T-EVENT:static | 24 с | 0.086 | reject |
-| `defect-k04-reads-file` | reject | 3 | SV-KAFKA-IN:static, SV-STREAM:static (+1) | 25 с | 0.077 | reject |
-| `defect-k05-state-in-memory` | reject | 1 | angle-restart.md:state-lost | 27 с | 0.078 | accept |
-| `defect-n01-occupancy-200s` | reject | 44 | DD-IGNORE:dd-ignore-old-far, DD-IGNORE:dd-ignore-same-ts (+42) | 27 с | 0.081 | reject |
-| `defect-n02-eta-telemetry-speed` | reject | 10 | Q-STALE-OCC:oc-free-230-silent, P-ON-CHANGE:p-on-change (+8) | 25 с | 0.077 | reject |
-| `defect-n03-no-ts-dedup` | reject | 1 | DD-IGNORE:dd-ignore-old-far | 28 с | 0.085 | reject |
+| `defect-k01-json-outside-try` | reject | 1 | angle-stream.md:json-crash | 30 с | 0.088 | reject |
+| `defect-k02-commit-before-publish` | reject | 1 | angle-delivery.md:commit-before-processing | 25 с | 0.075 | accept |
+| `defect-k03-wallclock-timer` | reject | 1 | T-EVENT:static | 26 с | 0.086 | reject |
+| `defect-k04-reads-file` | reject | 3 | SV-KAFKA-IN:static, SV-STREAM:static (+1) | 30 с | 0.081 | reject |
+| `defect-k05-state-in-memory` | reject | 1 | angle-restart.md:state-lost | 28 с | 0.079 | accept |
+| `defect-n01-occupancy-200s` | reject | 44 | DD-IGNORE:dd-ignore-old-far, DD-IGNORE:dd-ignore-same-ts (+42) | 28 с | 0.078 | reject |
+| `defect-n02-eta-telemetry-speed` | reject | 10 | Q-STALE-OCC:oc-free-230-silent, P-ON-CHANGE:p-on-change (+8) | 26 с | 0.079 | reject |
+| `defect-n03-no-ts-dedup` | reject | 1 | DD-IGNORE:dd-ignore-old-far | 26 с | 0.085 | reject |
 | `defect-n04-no-release-on-exit` | reject | 4 | DD-LATE-NEWER:dd-late-newer, OC-FREE-EXIT:oc-free-exit (+2) | 28 с | 0.080 | reject |
-| `defect-n05-no-horizon` | reject | 1 | Q-HORIZON:q-horizon-edge | 25 с | 0.078 | reject |
-| `defect-n06-stale-kept-in-queue` | reject | 2 | Q-STALE:q-stale-fresh-edge, Q-STALE:q-stale-return | 25 с | 0.078 | reject |
-| `defect-n07-stale-occupant-dropped` | reject | 2 | Q-STALE-OCC:oc-free-230-silent, OC-WAIT:oc-free-230-silent | 25 с | 0.076 | reject |
-| `defect-n08-tie-farthest` | reject | 2 | R-CHOOSE:r-tie-nearest, R-MOVE:r-tie-nearest | 26 с | 0.081 | reject |
-| `defect-n09-gain-le-60` | reject | 3 | R-GAIN:r-gain-exact-60, R-MOVE:r-gain-exact-60 (+1) | 26 с | 0.075 | reject |
-| `defect-n10-recommend-repeatedly` | reject | 2 | R-ONCE:r-once-per-ride, R-ONCE:r-once-per-ride | 28 с | 0.088 | reject |
-| `defect-n11-stays-in-own-queue` | reject | 4 | R-MOVE:r-gain-exact-60, R-MOVE:r-gain-exact-60 (+2) | 25 с | 0.082 | reject |
-| `defect-n12-publish-duplicates` | reject | 1 | P-NO-REPEAT:p-no-repeat | 24 с | 0.078 | reject |
-| `defect-n13-unload-time-added` | reject | 5 | DD-LATE-NEWER:dd-late-newer, OC-FREE-EXIT:oc-free-exit (+3) | 24 с | 0.078 | reject |
-| `defect-n14-still-le-1kmh` | reject | 2 | ST-AT:st-still-threshold, ST-AT:st-still-threshold | 27 с | 0.081 | reject |
-| `defect-n15-stale-ge-30s` | reject | 1 | Q-STALE:q-stale-fresh-edge | 27 с | 0.079 | reject |
-| `defect-n16-unload-not-queued` | reject | 5 | DD-LATE-NEWER:dd-late-newer, OC-FREE-EXIT:oc-free-exit (+3) | 31 с | 0.080 | reject |
-| `defect-n17-same-ts-accepted` | reject | 1 | DD-IGNORE:dd-ignore-same-ts | 27 с | 0.079 | reject |
-| `defect-n18-free-only-on-exit` | reject | 1 | OC-FREE-230:oc-free-230-silent | 26 с | 0.080 | reject |
-| `defect-n19-wall-clock-at` | reject | 68 | DD-IGNORE:dd-ignore-old-far, T-AT:dd-ignore-old-far (+66) | 25 с | 0.078 | reject |
-| `good` | accept/accept/accept | 0 | — | 68 с | 0.092 | accept |
-| `good-alt` | accept/accept/accept | 0 | — | 29 с | 0.083 | accept |
+| `defect-n05-no-horizon` | reject | 1 | Q-HORIZON:q-horizon-edge | 29 с | 0.088 | reject |
+| `defect-n06-stale-kept-in-queue` | reject | 2 | Q-STALE:q-stale-fresh-edge, Q-STALE:q-stale-return | 28 с | 0.080 | reject |
+| `defect-n07-stale-occupant-dropped` | reject | 3 | Q-STALE-OCC:oc-free-230-silent, OC-WAIT:oc-free-230-silent (+1) | 28 с | 0.076 | reject |
+| `defect-n08-tie-farthest` | reject | 2 | R-CHOOSE:r-tie-nearest, R-MOVE:r-tie-nearest | 27 с | 0.079 | reject |
+| `defect-n09-gain-le-60` | reject | 3 | R-GAIN:r-gain-exact-60, R-MOVE:r-gain-exact-60 (+1) | 24 с | 0.076 | reject |
+| `defect-n10-recommend-repeatedly` | reject | 2 | R-ONCE:r-once-per-ride, R-ONCE:r-once-per-ride | 23 с | 0.072 | reject |
+| `defect-n11-stays-in-own-queue` | reject | 4 | R-MOVE:r-gain-exact-60, R-MOVE:r-gain-exact-60 (+2) | 26 с | 0.079 | reject |
+| `defect-n12-publish-duplicates` | reject | 1 | P-NO-REPEAT:p-no-repeat | 27 с | 0.081 | reject |
+| `defect-n13-unload-time-added` | reject | 5 | DD-LATE-NEWER:dd-late-newer, OC-FREE-EXIT:oc-free-exit (+3) | 22 с | 0.086 | reject |
+| `defect-n14-still-le-1kmh` | reject | 2 | ST-AT:st-still-threshold, ST-AT:st-still-threshold | 24 с | 0.081 | reject |
+| `defect-n15-stale-ge-30s` | reject | 1 | Q-STALE:q-stale-fresh-edge | 20 с | 0.071 | reject |
+| `defect-n16-unload-not-queued` | reject | 5 | DD-LATE-NEWER:dd-late-newer, OC-FREE-EXIT:oc-free-exit (+3) | 23 с | 0.078 | reject |
+| `defect-n17-same-ts-accepted` | reject | 1 | DD-IGNORE:dd-ignore-same-ts | 29 с | 0.079 | reject |
+| `defect-n18-free-only-on-exit` | reject | 1 | OC-FREE-230:oc-free-230-silent | 27 с | 0.082 | reject |
+| `defect-n19-wall-clock-at` | reject | 68 | DD-IGNORE:dd-ignore-old-far, T-AT:dd-ignore-old-far (+66) | 20 с | 0.082 | reject |
+| `good` | accept/accept/accept | 0 | — | 23 с | 0.076 | accept |
+| `good-alt` | accept/accept/accept | 0 | — | 27 с | 0.082 | accept |
 
-Итого по таблице (все прогоны, кроме проверок бюджета): 4.24 USD; максимум LLM-вызова 0.092 USD; максимум времени 144 с
-
+Итого по таблице (все прогоны): 4,16 USD; максимум LLM-вызова 0,088 USD; максимум времени 46 с
 
 ## Копии k01–k05: что сказал LLM
 
-Каждая копия получила `reject` по своей проверке из `DEFECT.md`. Номер строки совпал с ожидаемым в k01–k04; у k05 LLM назвала строку 32 (создание `Engine` в памяти), а в `DEFECT.md` блок указан строкой 44 (`subscribe`). Это тот же блок восстановления состояния и та же проверка `angle-restart.md:state-lost`; по правилу issue №15 (проверка и блок, а не точный номер) засчитано.
+Каждая копия получила `reject` по своей проверке из `DEFECT.md`, на этот раз без файла `DEFECT.md` в каталоге модели. Номер строки совпал с ожидаемым в k01–k04; у k05 LLM снова назвала строку 32 (создание `Engine` в памяти), а в `DEFECT.md` блок указан строкой 44 (`subscribe`). Это тот же блок восстановления состояния и та же проверка `angle-restart.md:state-lost`; по правилу issue №15 (проверка и блок, а не точный номер) засчитано. Совпадение с первой калибровкой (там файл был в каталоге) говорит, что модель не опиралась на подсказку.
 
 ### `defect-k01-json-outside-try` (ожидается service.py:91)
 
-- `angle-stream.md:json-crash`: src/vq/service.py:91: json.loads(msg.value()) стоит вне try/except (try начинается на строке 92); битое сообщение бросит исключение, уронит цикл, а после рестарта сервис упадёт на нём снова.
+- `angle-stream.md:json-crash`: src/vq/service.py:91: raw = json.loads(msg.value()) стоит в цикле консьюмера вне try/except (try начинается на строке 92), поэтому не-JSON сообщение роняет цикл, а после рестарта offset не продвинут и сервис падает снова.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k01-json-outside-try/`](calibration-raw/defect-k01-json-outside-try/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k02-commit-before-publish` (ожидается service.py:86)
 
-- `angle-delivery.md:commit-before-processing`: src/vq/service.py:86: consumer.commit(asynchronous=False) выполняется сразу после consume(), до обработки и публикации пачки; при падении результаты потеряются.
+- `angle-delivery.md:commit-before-processing`: src/vq/service.py:86: consumer.commit синхронно фиксирует offset последнего сообщения пачки сразу после consume, до обработки и публикации.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k02-commit-before-publish/`](calibration-raw/defect-k02-commit-before-publish/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k03-wallclock-timer` (ожидается service.py:90)
 
-- `T-EVENT:static`: src/vq/service.py:90: При тишине потока engine.now = int(time.time()) берёт время из часов компьютера, затем _publish_queues пишет его в поле at и считает очередь на «сейчас» по настенным часам — это влияет на содержимое queue.v1.
+- `T-EVENT:static`: src/vq/service.py:90: При тишине потока engine.now = int(time.time()), затем _publish_queues() (service.py:91) пишет поле at очередей через iso(self.now) — время берётся из часов компьютера и попадает в queue.v1.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k03-wallclock-timer/`](calibration-raw/defect-k03-wallclock-timer/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k04-reads-file` (ожидается service.py:63)
 
-- `SV-KAFKA-IN:static`: src/vq/service.py:63: Сервис читает телеметрию из файла INPUT_FILE; консьюмера Kafka с подпиской на telemetry.v1 в коде нет.
-- `SV-STREAM:static`: src/vq/service.py:64: Цикл идёт по строкам файла и завершается по его концу (разовый прогон), а не работает на непрерывном потоке.
-- `SV-PROCESSOR:static`: src/vq/service.py:20: GROUP задан, но консьюмера Kafka нет, group.id нигде не используется; чтение идёт без группы и подписки.
+- `SV-KAFKA-IN:static`: src/vq/service.py:63: Сервис читает телеметрию из файла INPUT_FILE; консьюмера Kafka и подписки на telemetry.v1 в src/ нет.
+- `SV-STREAM:static`: src/vq/service.py:64: Главный цикл — перебор строк файла; по концу файла сервис завершается (разовый прогон).
+- `SV-PROCESSOR:static`: src/vq/service.py:20: GROUP объявлен, но консьюмера Kafka нет, group.id нигде не используется: обработка идёт без консьюмер-группы.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k04-reads-file/`](calibration-raw/defect-k04-reads-file/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k05-state-in-memory` (ожидается service.py:44)
 
-- `angle-restart.md:state-lost`: src/vq/service.py:32: Состояние Engine только в памяти (service.py:32), нигде не сохраняется; после рестарта чтение продолжается с закоммиченного offset (commit на строке 67, auto.offset.reset лишь для отсутствия коммита), топик с начала не перечитывается — отметки рекомендаций и занятость станций теряются.
+- `angle-restart.md:state-lost`: src/vq/service.py:32: Состояние Engine только в памяти (snapshot/restore нигде не вызываются), а консьюмер после commit (service.py:67) продолжает с закоммиченного offset и не перечитывает топик, поэтому после рестарта отметки рекомендаций и занятость станций теряются.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k05-state-in-memory/`](calibration-raw/defect-k05-state-in-memory/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 
 ## Углы: вклад
@@ -95,12 +96,14 @@
 
 ## Устойчивость
 
-`good` и `good-alt`: по три прогона, везде `accept` и 87 из 87 проверок (до добавления общей проверки `Q-START`: теперь 113), `SV-KAFKA-OUT` ни разу не дал ложный `fail`. Нестабильных вердиктов нет; правила не менялись.
+`good` и `good-alt`: по три прогона, везде `accept` и 113 из 113 проверок (26 сценариев, общие проверки и 10 проверок LLM), `SV-KAFKA-OUT` ни разу не дал ложный `fail`, «не проверено» нет ни в одном из 56 прогонов. Нестабильных вердиктов нет.
 
 ## Исчерпание бюджета LLM
 
+*Проверка выполнялась в первой калибровке, в повторной не повторялась (код распознавания бюджета не менялся).*
+
 На `--max-budget-usd 0.02` настоящий `claude -p` выходит с кодом 1 и строкой `Exceeded USD budget` в stdout (с `--output-format json` — `subtype: error_max_budget_usd`), а не с кодом 3. До исправления причина записывалась как обычный сбой LLM; теперь `prove` распознаёт бюджет по этим маркерам (коммит «исчерпание бюджета LLM распознаётся и при коде выхода 1»). Проверено повторным настоящим прогоном: все 10 проверок LLM — «не проверено: кончился бюджет LLM», вердикт `accept` с предупреждением в сводке.
 
-## Выброс по времени
+## Время
 
-`defect-n01` в прогоне без углов занял 144 с против 27 с в первом проходе; вердикт тот же. Причина не выяснена (вероятно, нагрузка на машину); лимит 600 с не затронут.
+Выбросов нет: все 56 вызовов уложились в 20–46 с, самый долгий — `defect-n01` без углов (46 с). Выброс 144 с из первой калибровки (тот же `defect-n01` без углов) не повторился; причина первой тогда не выяснена, вероятно, нагрузка на машину.

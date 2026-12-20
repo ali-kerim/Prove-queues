@@ -1,0 +1,12 @@
+{"checks": [
+{"id": "SV-PYTHON:static", "status": "pass", "detail": "src/vq/*.py — весь код обработки на Python."},
+{"id": "SV-KAFKA-IN:static", "status": "pass", "detail": "src/vq/service.py:81 — консьюмер подписан на telemetry.v1 (IN_TOPIC)."},
+{"id": "SV-STREAM:static", "status": "pass", "detail": "src/vq/service.py:85 — while True, выход только по KeyboardInterrupt."},
+{"id": "SV-KAFKA-OUT:static", "status": "pass", "detail": "src/vq/service.py:113-115 — producer.produce(topic, key=key) для queue.v1 (ключ station_uuid) и decision.v1 (ключ unit_uuid), ключи заданы в engine.py:218 и :233."},
+{"id": "SV-PROCESSOR:static", "status": "pass", "detail": "src/vq/service.py:64-69 — group.id задан, есть main() и запуск python -m vq.service."},
+{"id": "SV-SAME-PATH:static", "status": "pass", "detail": "run через runner.py:155 и консьюмер через service.py:104 зовут один Engine.handle_raw. Часы в тихом режиме service.py:90 — это T-EVENT, не расхождение пути."},
+{"id": "T-EVENT:static", "status": "fail", "ref": "src/vq/service.py:90", "detail": "При тишине потока engine.now = int(time.time()), затем _publish_queues() (service.py:91) пишет поле at очередей через iso(self.now) — время берётся из часов компьютера и попадает в queue.v1."},
+{"id": "angle-delivery.md:commit-before-processing", "status": "pass", "detail": "src/vq/service.py:116-123 — commit после обработки и producer.flush()."},
+{"id": "angle-restart.md:state-lost", "status": "pass", "detail": "src/vq/service.py:55-59,118 — состояние сохраняется в снимок и загружается при старте; consume идёт с offset из снимка."},
+{"id": "angle-stream.md:json-crash", "status": "pass", "detail": "src/vq/engine.py:79-82 — json.loads в try/except, а вызов в service.py:103-108 тоже обёрнут в except Exception."}
+]}
