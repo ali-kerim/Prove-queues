@@ -9,6 +9,8 @@
 Запуск: `./run --config site.json --input telemetry.jsonl --out DIR` (Python 3.11,
 только стандартная библиотека; для `service.py` нужен `confluent-kafka`).
 
+Тесты запускаются в Linux/WSL (скрипту `run` нужен bash): `python3.11 -m unittest discover -s solutions/good-alt/tests`.
+
 ## Структура
 
 | Файл | Роль |
