@@ -161,9 +161,13 @@ class Scenarios(Base):
         with open(p, "w") as f:
             json.dump(exp, f)
         v = self.prove("good", scenarios=s)
-        # единственный сценарий негоден — доказательств нет вовсе: reject «не проверено», а не дефект решения
-        self.assertEqual([c["id"] for c in self.fails(v)], ["PROVE-COMPLETE:no-evidence"])
-        self.assertTrue([c for c in v["checks"] if "ошибка сценария/prove" in c["detail"]])
+        # негодна одна проверка, а не сценарий: она помечена «не проверено», решению это в вину не ставится,
+        # а общие проверки сценария (T-AT, Q-START) отработали и остались доказательством
+        self.assertEqual(self.fails(v), [])
+        bad = [c for c in v["checks"] if "ошибка сценария/prove" in c["detail"]]
+        self.assertEqual(len(bad), 1)
+        self.assertTrue(any(c["id"] == "Q-START:tz-example:no-overlap" and "ошибка" not in c["detail"]
+                            for c in v["checks"]))
 
     def test_run_uses_solution_dir_as_cwd(self):
         self.assertAccept(self.prove("good", sol=self.src_solution()))
@@ -365,7 +369,7 @@ class Compare(unittest.TestCase):
         self.assertEqual(r[1], "fail")
         self.assertIn("T-02 начинает 2026-09-15T12:00:10Z", r[2])
 
-    def _handover(self, start_v):
+    def _handover(self, start_v, rows=((0, 49.1736312), (30, 49.1736312), (65, 49.1700))):
         """T-01 стояла на S1, её сообщение вне радиуса 12:01:05; в публикации в 12:01:05 во главе T-02."""
         d = tempfile.mkdtemp(prefix="cmp-")
         self.addCleanup(shutil.rmtree, d, True)
@@ -373,8 +377,8 @@ class Compare(unittest.TestCase):
             json.dump({"stations": [{"station_uuid": "S1", "lat": 49.1737661, "lon": 142.6601}]}, f)
         t0 = 1789473600
         with open(os.path.join(d, "t.jsonl"), "w") as f:
-            for ts, lat in ((t0, 49.1736312), (t0 + 30, 49.1736312), (t0 + 65, 49.1700)):
-                f.write(json.dumps({"unit_uuid": "T-01", "ts": ts, "lat": lat, "lon": 142.6601, "speed_kmh": 0}) + "\n")
+            for dt, lat in rows:
+                f.write(json.dumps({"unit_uuid": "T-01", "ts": t0 + dt, "lat": lat, "lon": 142.6601, "speed_kmh": 0}) + "\n")
         pubs = [
             {"station_uuid": "S1", "at": "2026-09-15T12:00:10Z", "queue": [
                 {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T12:00:00Z",
@@ -394,6 +398,42 @@ class Compare(unittest.TestCase):
         r = self._handover("2026-09-15T12:00:10Z")  # старт = приезд T-02, станция занята до 12:01:05
         self.assertEqual(r[1], "fail")
         self.assertIn("T-01 освободила станцию только в 2026-09-15T12:01:05Z", r[2])
+
+    def test_ignored_duplicate_is_not_an_exit(self):
+        # DD-IGNORE: сообщение с тем же ts (30 с) вне радиуса игнорируется и выходом не считается;
+        # настоящий выход T-01 — только в 65 с. Старт T-02 в 12:00:10 по-прежнему раньше освобождения.
+        rows = ((0, 49.1736312), (30, 49.1736312), (30, 49.1700), (65, 49.1700))
+        rows_no_dup = ((0, 49.1736312), (30, 49.1736312), (65, 49.1700))
+        self.assertEqual(self._handover("2026-09-15T12:00:10Z", rows)[1], "fail")
+        self.assertEqual(self._handover("2026-09-15T12:00:10Z", rows_no_dup)[1], "fail")
+        self.assertEqual(self._handover("2026-09-15T12:01:05Z", rows)[1], "pass")
+
+    def test_older_far_message_is_not_an_exit(self):
+        rows = ((0, 49.1736312), (30, 49.1736312), (20, 49.1700), (65, 49.1700))  # ts 20 < 30: старое, игнорируется
+        self.assertEqual(self._handover("2026-09-15T12:00:10Z", rows)[1], "fail")
+
+    def test_exit_after_publication_is_not_known_to_solution(self):
+        # выход в 65 с, публикация at = 12:00:50: решение его ещё не видело, старт T-02 в 12:00:10 раньше освобождения
+        # по таймеру (12:03:50) — нарушение; выход после at границу не смягчает
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "site.json"), "w") as f:
+            json.dump({"stations": [{"station_uuid": "S1", "lat": 49.1737661, "lon": 142.6601}]}, f)
+        t0 = 1789473600
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            for dt, lat in ((0, 49.1736312), (30, 49.1736312), (65, 49.1700)):
+                f.write(json.dumps({"unit_uuid": "T-01", "ts": t0 + dt, "lat": lat, "lon": 142.6601, "speed_kmh": 0}) + "\n")
+        pubs = [
+            {"station_uuid": "S1", "at": "2026-09-15T12:00:00Z", "queue": [
+                {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T12:00:00Z",
+                 "free_at": "2026-09-15T12:03:50Z", "wait_seconds": 0}]},
+            {"station_uuid": "S1", "at": "2026-09-15T12:00:50Z", "queue": [
+                {"unit_uuid": "T-02", "eta": "2026-09-15T12:00:10Z", "service_start": "2026-09-15T12:01:05Z",
+                 "free_at": "2026-09-15T12:04:55Z", "wait_seconds": 0}]}]
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write("".join(json.dumps(p) + "\n" for p in pubs))
+        r = compare_scenario({"scenario": "s", "checks": []}, os.path.join(d, "t.jsonl"), d)
+        self.assertEqual([x for x in r if x[0] == "Q-START:s:no-overlap"][0][1], "fail")
 
     def test_handover_when_previous_never_left_radius_does_not_crash(self):
         # T-01 освободила станцию по таймеру (free_at 12:03:50) и вне радиуса не появлялась:
@@ -423,6 +463,57 @@ class Compare(unittest.TestCase):
     def test_handover_at_exit_or_next_second_passes(self):
         self.assertEqual(self._handover("2026-09-15T12:01:05Z")[1], "pass")
         self.assertEqual(self._handover("2026-09-15T12:01:06Z")[1], "pass")  # второе прочтение момента передачи
+
+    def _bad_ids(self, station_uuid="S1", head_unit="T-02"):
+        """Выход с некорректным типом идентификатора: публикация S1 в 12:01:05 с головой очереди."""
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "site.json"), "w") as f:
+            json.dump({"stations": [{"station_uuid": "S1", "lat": 49.1737661, "lon": 142.6601}]}, f)
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write(json.dumps({"unit_uuid": "T-01", "ts": 1789473600, "lat": 49.1736312, "lon": 142.6601,
+                                "speed_kmh": 0}) + "\n")
+        pubs = [
+            {"station_uuid": "S1", "at": "2026-09-15T12:00:00Z", "queue": [
+                {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T12:00:00Z",
+                 "free_at": "2026-09-15T12:03:50Z", "wait_seconds": 0}]},
+            {"station_uuid": station_uuid, "at": "2026-09-15T12:01:05Z", "queue": [
+                {"unit_uuid": head_unit, "eta": None, "service_start": "2026-09-15T12:03:50Z",
+                 "free_at": "2026-09-15T12:07:40Z", "wait_seconds": 0}]}]
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write("".join(json.dumps(p) + "\n" for p in pubs))
+        return compare_scenario({"scenario": "s", "checks": []}, os.path.join(d, "t.jsonl"), d)
+
+    def test_malformed_station_uuid_is_fail_not_crash(self):
+        # раньше: TypeError unhashable type: 'list' -> весь сценарий «не проверен» с pass
+        r = [x for x in self._bad_ids(station_uuid=["S1"]) if x[0] == "Q-START:s:no-overlap"][0]
+        self.assertEqual(r[1], "fail")
+        self.assertIn("queue.v1 #2", r[2])
+        self.assertIn("station_uuid", r[2])
+
+    def test_malformed_head_unit_uuid_is_fail_not_crash(self):
+        r = [x for x in self._bad_ids(head_unit=["T-02"]) if x[0] == "Q-START:s:no-overlap"][0]
+        self.assertEqual(r[1], "fail")
+        self.assertIn("unit_uuid", r[2])
+
+    def test_failure_of_one_check_keeps_found_fails(self):
+        # сценарий с проверкой неизвестного вида: она сбоит, но fail соседней проверки не теряется
+        from proof.compare import CompareError
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write('{"unit_uuid":"T-01","ts":1789473600}\n')
+        exp = {"scenario": "s", "checks": [
+            {"id": "BAD:s", "kind": "nonsense"},
+            {"id": "Q:s", "kind": "queue", "station_uuid": "S1", "checkpoint": "2026-09-15T12:00:00Z",
+             "compare": {"publication": [], "entry": []}, "tolerance_s": 1, "expect": {"queue": []}}]}
+        with self.assertRaises(CompareError) as cm:
+            compare_scenario(exp, os.path.join(d, "t.jsonl"), d)
+        self.assertEqual([c[0] for c in cm.exception.failed], ["BAD:s"])
+        got = {c[0]: c[1] for c in cm.exception.done}
+        self.assertEqual(got["Q:s"], "fail")  # нет публикации станции
+        self.assertIn("T-AT:s:at-within-input", got)
+        self.assertIn("Q-START:s:no-overlap", got)
 
     def test_start_at_or_after_previous_free_at_passes(self):
         self.assertEqual(self._overlap("2026-09-15T12:03:50Z")[1], "pass")

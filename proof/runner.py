@@ -10,7 +10,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .compare import compare_scenario
+from .compare import CompareError, compare_scenario
 
 NOT_RUN_NOTE = "не проверено: не хватило времени"
 
@@ -160,6 +160,12 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
             try:
                 results[i] = [{"id": c, "status": s, "detail": t, "scenario": name}
                               for c, s, t in compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
+            except CompareError as e:  # сбой отдельных проверок: найденные fail остаются
+                log(f"{name}: ошибка сравнения: {e}")
+                done = [{"id": c, "status": s, "detail": t, "scenario": name} for c, s, t in e.done]
+                for cid, text in e.failed:
+                    done += _scenario_error([cid], text, name, WHY_SCENARIO_OR_PROVE)
+                results[i] = done
             except Exception as e:  # noqa: BLE001  ошибка сценария или кода prove, не решения
                 log(f"{name}: ошибка сравнения: {e!r}")
                 results[i] = _scenario_error(_ids(exp), f"{type(e).__name__}: {e}", name,
