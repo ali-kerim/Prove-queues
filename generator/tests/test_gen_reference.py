@@ -349,6 +349,14 @@ class FillCheckTest(unittest.TestCase):
         self.assertEqual(c["compare"]["publication"], ["at"])
         self.assertEqual([e["unit_uuid"] for e in c["expect"]["queue"]], ["T-01"])
 
+    def test_waiter_starts_not_before_release_by_exit(self):
+        # Q-START: T-01 занимает S1 в 0 с, T-02 ждёт в радиусе с 10 с (сообщения в 10 и 60 с: не устарела). В 65 с T-01 в 55 м — станция свободна,
+        # но T-02 её ещё не заняла (сообщения нет): старт T-02 = 65 с (освобождение), а не 10 с (приезд);
+        # free_at = 65 + 230 = 295 с. Раньше расчёт забывал о прежнем владельце и давал старт 10 с.
+        m = model(("T-01", 0, S1 + 15, 0), ("T-02", 10, S1 + 10, 0), ("T-02", 60, S1 + 10, 0),
+                  ("T-01", 65, S1 + 55, 36))
+        self.assertEqual(q(m, "S1")[0], ("T-02", 10.0, 65.0, 295.0, 55.0))
+
     def test_waiter_fields_skipped(self):
         # A-WAITER-ETA: у ждущей в радиусе машины eta и wait_seconds не сравниваются
         lines = lines_of(("T-01", 0, S1 - 20, 0), ("T-02", 50, S1 - 30, 0))
