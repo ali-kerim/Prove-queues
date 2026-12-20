@@ -1,10 +1,12 @@
 """Валидатор сценария: соблюдает ли папка правила generator/FORMAT.md и каталога rules/spec.md."""
 import json
 import math
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .geo import distance_m
+from .reference import fill_check, parse_iso
 
 MAX_LATE_S = 60  # IN-FORMAT
 MAX_NOW_JUMP_S = 30  # A-FUTURE-TS
@@ -56,6 +58,7 @@ def validate_scenario(path, base_site_path=None):
         return probs
     accepted = _check_stream(msgs, site, add)
     _check_checkpoints(expected, msgs, accepted, add)
+    _check_reference(path, expected, site, add)
     return probs
 
 
@@ -182,14 +185,14 @@ def _read_telemetry(p, site, add):
 
 
 def _check_stream(msgs, site, add):
-    """Возвращает список (номер строки, ts, now_после) для учтённых сообщений."""
+    """Возвращает пару словарей: учтённые сообщения (номер строки -> True) и «сейчас» после каждой строки."""
     stations = {s["station_uuid"]: s for s in site["stations"]}
     unload = site["unload"]
     last = {}
     now = None
     first_seen = set()
-    accepted = {}  # номер строки -> now после неё
-    now_after = {}
+    accepted = {}  # номер строки -> True для учтённых сообщений
+    now_after = {}  # номер строки -> «сейчас» после неё
     for n, m in msgs:
         if m is None:
             now_after[n] = now
@@ -234,6 +237,7 @@ def _threshold(add, n, u, what, d, thresholds):
 def _check_checkpoints(expected, msgs, state, add):
     accepted, now_after = state
     total = len(msgs)
+    by_line = dict(msgs)
     for c in expected.get("checks", []):
         if not isinstance(c, dict) or not isinstance(c.get("after_line"), int):
             continue
@@ -251,15 +255,100 @@ def _check_checkpoints(expected, msgs, state, add):
                 cid, n, now_after[n], t))
         for k in range(n + 1, total + 1):
             if k in accepted:
-                ts = dict(msgs)[k]["ts"]
+                ts = by_line[k]["ts"]
                 if ts <= t:
                     add("CHECKPOINT", "%s: первое учтённое сообщение после строки %d (строка %d) имеет ts %d "
                         "не больше checkpoint %d" % (cid, n, k, ts, t))
                 break
 
 
+def _same(a, b):
+    """Равенство значений expected.json: время — с точностью до секунды, числа — до 0,01."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, str) and isinstance(b, str):
+        try:
+            return abs(parse_iso(a) - parse_iso(b)) <= 1
+        except ValueError:
+            return a == b
+    if _is_num(a) and _is_num(b):
+        return abs(a - b) <= 0.01
+    return a == b and type(a) is type(b)
+
+
+def _check_reference(path, expected, site, add):
+    """Сверка с эталонным расчётом (reference.py): контрольная точка, допуск, ожидаемый ответ,
+    состав compare.publication, запас у порогов по времени (A-THRESHOLD), основа приезда (A-ETA-BASE)."""
+    checks = expected.get("checks")
+    if not isinstance(checks, list):
+        return
+    try:
+        lines = (path / "telemetry.jsonl").read_text(encoding="utf-8").split("\n")
+    except (OSError, UnicodeDecodeError):
+        return
+    if lines and lines[-1] == "":
+        lines.pop()
+    for c in checks:
+        cid = c.get("id") if isinstance(c, dict) else None
+        try:
+            filled, info = fill_check(site, lines, c)
+        except (ValueError, KeyError, TypeError) as e:
+            add("REFERENCE", "%s: расчёт не строится: %s" % (cid, e))
+            continue
+        if filled.get("checkpoint") != c.get("checkpoint"):
+            add("REFERENCE", "%s: checkpoint %s, расчёт даёт %s" % (cid, c.get("checkpoint"), filled["checkpoint"]))
+        if "tolerance_s" in filled and not _same(c.get("tolerance_s"), filled["tolerance_s"]):
+            add("TOLERANCE", "%s: tolerance_s %s, по формуле 2 с + 0,2 %% получается %s"
+                % (cid, c.get("tolerance_s"), filled["tolerance_s"]))
+        if filled["kind"] == "queue":
+            got = (c.get("compare") or {}).get("publication") if isinstance(c.get("compare"), dict) else None
+            if got != filled["compare"]["publication"]:
+                add("REFERENCE", "%s: compare.publication %s, должно быть %s (at сравнивается, только если последнее "
+                    "учтённое сообщение меняет состав или порядок очереди)"
+                    % (cid, got, filled["compare"]["publication"]))
+        if not _same(c.get("expect"), filled["expect"]):
+            add("REFERENCE", "%s: expect расходится с расчётом: %s" % (
+                cid, json.dumps(filled["expect"], ensure_ascii=False)))
+        _check_times(cid, info, add)
+
+
+def _gap_ok(gap, tol):
+    return abs(gap) > tol and abs(gap) >= 5
+
+
+def _check_times(cid, info, add):
+    """Пороги по времени отстоят на запас (A-THRESHOLD: больше допуска и не меньше 5 с) и основа приезда."""
+    for uid, sid, gap in info["gaps"]:
+        if not _gap_ok(gap, info["tol"]):
+            add("THRESHOLD", "%s: приезд %s к %s отстоит от горизонта 30 мин на %.1f с, нужно больше допуска "
+                "%.2f и не меньше 5 с (A-THRESHOLD)" % (cid, uid, sid, gap, info["tol"]))
+    for uid in sorted(set(info["base_issues"])):
+        add("ETA-BASE", "%s: последнее сообщение %s не с ts = «сейчас», а приезд от него зависит (A-ETA-BASE)"
+            % (cid, uid))
+    for d in info["decisions"]:
+        where = "%s: расчёт %s в строке %d" % (cid, d["unit"], d["line"])
+        for uid, sid, gap in d["gaps"]:
+            if not _gap_ok(gap, d["tol"]):
+                add("THRESHOLD", "%s: приезд %s к %s отстоит от горизонта на %.1f с (A-THRESHOLD)" % (
+                    where, uid, sid, gap))
+        if d["gain"] is None:
+            continue
+        if not d["symmetric"] and not _gap_ok(d["gain"] - 60, d["tol"]):
+            add("THRESHOLD", "%s: выигрыш %.2f с отстоит от порога 60 с меньше допуска %.2f или меньше 5 с "
+                "(A-THRESHOLD)" % (where, d["gain"], d["tol"]))
+        waits = {s: (w, raw) for s, w, raw in d["waits"]}
+        best_w = waits[d["best"]][0]
+        clean_zero = lambda raw_: raw_ is None or raw_ <= -d["tol"]
+        for s, (w, raw) in waits.items():
+            if s != d["best"] and abs(w - best_w) <= d["tol"] and not (
+                    clean_zero(raw) and clean_zero(waits[d["best"]][1])):
+                add("TIE", "%s: ожидания у %s и %s различаются на %.2f с, не больше допуска %.2f, и не оба нулевые "
+                    "с запасом (A-WAIT-TIE)" % (where, s, d["best"], abs(w - best_w), d["tol"]))
+
+
 def main(argv):
-    import sys
     root = Path(__file__).resolve().parent.parent / "scenarios"
     dirs = [Path(a) for a in argv] or sorted(p for p in root.iterdir() if p.is_dir())
     bad = 0
@@ -273,5 +362,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(main(sys.argv[1:]))

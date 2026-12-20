@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from .geo import STATION_M, lat_from_m, LON
+from .reference import fill_check
 
 BASE_SITE_PATH = Path(__file__).resolve().parent.parent / "base-site.json"
 
@@ -21,9 +22,11 @@ class Scenario:
     сначала делают flush и дописываются в конец, как пришедшие позже.
     """
 
-    def __init__(self, name, title=""):
+    def __init__(self, name, title="", source=""):
         self.name = name
         self.title = title
+        self.source = source
+        self.checks = []  # описания проверок для expected.json (см. check())
         self.lines = []  # готовые строки без перевода строки
         self._pending = []  # (ts, порядковый номер, строка)
         self._now = None  # наибольший ts среди учтённых сообщений по уже записанным строкам
@@ -99,10 +102,25 @@ class Scenario:
         self.flush()
         self.lines.append(BAD_LINES[kind])
 
+    # --- проверки ---
+    def check(self, **spec):
+        """Описание проверки: id, rules, kind, station_uuid или unit_uuid, after_line, compare, why
+        (fill_check в reference.py). Контрольную точку, допуск и ожидаемый ответ даёт расчёт."""
+        self.checks.append(spec)
+
     # --- запись ---
     def telemetry_bytes(self):
         self.flush()
         return "".join(l + "\n" for l in self.lines).encode("utf-8")
+
+    def expected_bytes(self):
+        """expected.json: описание сценария + расчёт (generator/gen/reference.py). Площадка — базовая."""
+        self.flush()
+        site = json.loads(BASE_SITE_PATH.read_text(encoding="utf-8"))
+        checks = [fill_check(site, self.lines, spec)[0] for spec in self.checks]
+        doc = {"format": 1, "scenario": self.name, "title": self.title, "source": self.source,
+               "site": "base", "checks": checks}
+        return (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def site_bytes():

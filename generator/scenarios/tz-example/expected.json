@@ -7,22 +7,54 @@
   "checks": [
     {
       "id": "Q-WAIT:tz-example:after-occupant",
-      "rules": ["ST-AT", "ST-TO", "OC-OCCUPY", "Q-OCCUPANT", "Q-ETA-TO", "Q-ORDER", "Q-START", "Q-FREE", "Q-WAIT", "T-NOW", "T-AT"],
+      "rules": [
+        "ST-AT",
+        "ST-TO",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
       "kind": "queue",
       "station_uuid": "S1",
       "after_line": 3,
       "checkpoint": "2026-09-15T12:00:00Z",
       "compare": {
-        "publication": ["at"],
-        "entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
       },
       "tolerance_s": 2.32,
       "tolerance_why": "2 с + 0,2 % × 160 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (1600 м / 10 м/с)",
       "expect": {
         "at": "2026-09-15T12:00:00Z",
         "queue": [
-          {"unit_uuid": "T-01", "eta": null, "service_start": "2026-09-15T11:59:30Z", "free_at": "2026-09-15T12:03:20Z", "wait_seconds": 0},
-          {"unit_uuid": "T-02", "eta": "2026-09-15T12:02:40Z", "service_start": "2026-09-15T12:03:20Z", "free_at": "2026-09-15T12:07:10Z", "wait_seconds": 40}
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T11:59:30Z",
+            "free_at": "2026-09-15T12:03:20Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:02:40Z",
+            "service_start": "2026-09-15T12:03:20Z",
+            "free_at": "2026-09-15T12:07:10Z",
+            "wait_seconds": 40
+          }
         ]
       },
       "why": [
@@ -35,7 +67,10 @@
     },
     {
       "id": "R-TRIGGER:tz-example:far-no-decision",
-      "rules": ["R-TRIGGER", "R-PUBLISH"],
+      "rules": [
+        "R-TRIGGER",
+        "R-PUBLISH"
+      ],
       "kind": "decisions",
       "unit_uuid": "*",
       "after_line": 3,
