@@ -16,7 +16,8 @@
   noop     ничего не пишет, код 0 (как nofile)
   failonce первый вызов в этой копии падает (код 1), следующий работает как grep
   partial  пишет оборванный JSON: одна запись целая, вторая обрезана
-Формат stdout — FAKE_LLM_FORMAT: text (по умолчанию), json, stream-json."""
+Формат stdout — FAKE_LLM_FORMAT: text (по умолчанию), json, stream-json.
+Стоимость вызова в json и stream-json — FAKE_LLM_COST (по умолчанию 0.01)."""
 import json
 import os
 import re
@@ -31,8 +32,13 @@ with open("llm-saw-cwd.txt", "w") as f:  # проверка, что работа
     f.write(os.getcwd())
 with open("llm-calls.txt", "a") as f:  # сколько раз prove вызвал LLM
     f.write("x")
+with open("llm-args.txt", "a") as f:  # с каким потолком (--max-budget-usd) вызвали
+    f.write(" ".join(sys.argv[1:]) + "\n")
+cost = float(os.environ.get("FAKE_LLM_COST", "0.01"))
 if mode == "failonce":
     if open("llm-calls.txt").read() == "x":
+        if os.environ.get("FAKE_LLM_FORMAT") == "json":
+            print(json.dumps({"type": "result", "is_error": True, "total_cost_usd": cost}))
         sys.exit(1)
     mode = "grep"
 
@@ -92,10 +98,10 @@ if text is not None:
 
 fmt = os.environ.get("FAKE_LLM_FORMAT", "text")
 if fmt == "json":
-    print(json.dumps({"type": "result", "result": "готово", "total_cost_usd": 0.01}))
+    print(json.dumps({"type": "result", "result": "готово", "total_cost_usd": cost}))
 elif fmt == "stream-json":
     print(json.dumps({"type": "system", "subtype": "init"}))
-    print(json.dumps({"type": "result", "result": "готово"}))
+    print(json.dumps({"type": "result", "result": "готово", "total_cost_usd": cost}))
 else:
     print("готово")
 sys.exit(3 if mode in ("exit3", "canned3") else 0)
