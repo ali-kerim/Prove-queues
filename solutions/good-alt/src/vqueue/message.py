@@ -31,5 +31,5 @@ def parse_fix(raw, known_units) -> Optional[Fix]:
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             return None
         return Fix(unit, int(ts), (float(lat), float(lon)), float(speed))
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return None
