@@ -73,7 +73,7 @@ def grep():
     for i in ids:
         if i in found:
             p, n, t = found[i]
-            checks.append({"id": i, "status": "fail", "ref": f"{p}:{n}", "detail": t})
+            checks.append({"id": i, "status": "fail", "ref": f"{p}:{n}", "quote": t, "detail": t})
         else:
             checks.append({"id": i, "status": "pass", "detail": "ok"})
     return json.dumps({"checks": checks}, ensure_ascii=False)

@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Код src/vqueue — Python; run — только shell-обвязка."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vqueue/service.py:89 — consumer.subscribe([IN_TOPIC]) с telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:91 — while True без условия завершения."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:114 — produce в queue.v1 (ключ station) и decision.v1 (ключ unit uuid) из engine.handle."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:83 group.id задан, есть main и запуск python -m vqueue.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"offline.py:149 и service.py:109 оба зовут Engine.handle."},
+{"id":"T-EVENT:static","status":"pass","detail":"engine.py: время только из ts сообщений (fleet.now); datetime используется лишь для форматирования."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Офсеты фиксируются в транзакции вместе с публикацией (service.py:116-118), автокоммит выключен."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние пишется в changelog vq.state.v1 и восстанавливается при старте (service.py:81, 115)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"Разбор внутри engine.handle вызывается в try/except Exception (service.py:108-112), цикл продолжается."}
+]}

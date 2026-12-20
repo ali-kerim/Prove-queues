@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:79 — consumer.subscribe на telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:82 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"queue.v1 публикуется с ключом station_uuid (engine.py _publish_queues), decision.v1 через producer.produce в service.py:102; ключ decision проверен по _decide, сомнений нет."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:64 задан group.id, есть запуск python -m vq.service (main)."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"runner.py (run) и service.py вызывают один engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time.strftime/gmtime лишь форматируют переданное значение."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"service.py:104-111 — flush публикации, затем commit offset; порядок верный."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок (service.py:36 _save_snapshot) и загружается при старте (:53), либо перечитывается с начала."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"engine.py:80 json.loads в try/except ValueError, плюс try/except Exception в service.py:91-96."}
+]}

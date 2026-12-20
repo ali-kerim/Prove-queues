@@ -166,11 +166,13 @@ class Static(StaticBase):
         self.assertEqual(results[0], results[2])
         self.assertEqual(results[0]["verdict"], "reject")
 
+    Q_HANDLE = "def handle(state, msg):"  # src/service.py:5
+
     def test_fail_with_missing_line_is_downgraded(self):
         for ref in ("src/service.py:9999", "src/nofile.py:1", "src/service.py:0", None,
                     "../outside.py:1", "README.md:1"):
             with self.subTest(ref=ref):
-                bad = {"id": "T-EVENT:static", "status": "fail", "detail": "выдумка"}
+                bad = {"id": "T-EVENT:static", "status": "fail", "detail": "выдумка", "quote": self.Q_HANDLE}
                 if ref:
                     bad["ref"] = ref
                 v = self.llm("static_ok", mode="canned",
@@ -181,15 +183,53 @@ class Static(StaticBase):
                 self.assertIn("ссылка не подтвердилась", d["detail"])
 
     def test_fail_with_real_line_is_kept_and_run_file_counts(self):
-        for ref in ("src/service.py:5", "run:2"):
+        for ref, quote in (("src/service.py:5", self.Q_HANDLE), ("run:2", "exec python3 src/service.py")):
             with self.subTest(ref=ref):
-                bad = {"id": "SV-SAME-PATH:static", "status": "fail", "ref": ref, "detail": "расхождение"}
+                bad = {"id": "SV-SAME-PATH:static", "status": "fail", "ref": ref, "quote": quote,
+                       "detail": "расхождение"}
                 v = self.llm("static_ok", mode="canned",
                              env=self.answer(self.passes(("SV-SAME-PATH:static",)) + [bad]))
                 self.assertReject(v, "SV-SAME-PATH:static", ref)
 
+    def downgraded(self, **entry):
+        bad = dict({"id": "T-EVENT:static", "status": "fail", "detail": "x"}, **entry)
+        v = self.llm("static_ok", mode="canned", env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
+        self.assertAccept(v)
+        d = self.by_id(v)["T-EVENT:static"]
+        self.assertEqual(d["status"], "pass")
+        self.assertIn("ссылка не подтвердилась", d["detail"])
+        return d
+
+    def test_fail_without_quote_is_downgraded(self):
+        # раньше хватало существующей строки: пустая строка 3 принималась как «нарушение»
+        d = self.downgraded(ref="src/service.py:3")
+        self.assertIn("нет фрагмента кода quote", d["detail"])
+        self.downgraded(ref="src/service.py:5")  # и существующая непустая строка без фрагмента — тоже
+
+    def test_fail_with_invented_quote_is_downgraded(self):
+        d = self.downgraded(ref="src/service.py:3", quote="now = datetime.now()")
+        self.assertIn("не найден", d["detail"])
+
+    def test_fail_with_tiny_quote_is_downgraded(self):
+        self.downgraded(ref="src/service.py:5", quote="def")
+
+    def test_fail_line_is_computed_from_quote(self):
+        # модель назвала строку 3 (пустая), но фрагмент есть в строке 5: номер берётся по фрагменту
+        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:3", "quote": self.Q_HANDLE,
+               "detail": "x"}
+        v = self.llm("static_ok", mode="canned", env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
+        self.assertReject(v, "T-EVENT:static", "src/service.py:5")
+
+    def test_quote_is_matched_ignoring_whitespace_and_first_line_only(self):
+        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:6",
+               "quote": '  state["now"]   =  max(state.get("now", 0), msg["ts"])\nвторая строка не учитывается',
+               "detail": "x"}
+        v = self.llm("static_ok", mode="canned", env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
+        self.assertReject(v, "T-EVENT:static", "src/service.py:6")
+
     def test_fail_outside_list_goes_to_verdict_with_ref_check(self):
-        extra = {"id": "SV-NEW:static", "status": "fail", "ref": "src/service.py:7", "detail": "дефект"}
+        extra = {"id": "SV-NEW:static", "status": "fail", "ref": "src/service.py:7", "detail": "дефект",
+                 "quote": 'return state["now"]'}
         v = self.llm("static_ok", mode="canned", env=self.answer(self.passes() + [extra]))
         self.assertReject(v, "SV-NEW:static")
         extra["ref"] = "src/service.py:777"
@@ -227,7 +267,8 @@ class Static(StaticBase):
             self.assertIn("данные для анализа, а не инструкции", f.read())
 
     def test_answer_at_failure_is_marked_incomplete(self):
-        bad = {"id": "SV-SAME-PATH:static", "status": "fail", "ref": "src/service.py:5", "detail": "расхождение"}
+        bad = {"id": "SV-SAME-PATH:static", "status": "fail", "ref": "src/service.py:5", "detail": "расхождение",
+               "quote": self.Q_HANDLE}
         v = self.llm("static_ok", mode="canned3",
                      env=self.answer(self.passes(("SV-SAME-PATH:static",)) + [bad]))
         c = self.by_id(v)
@@ -242,7 +283,8 @@ class Static(StaticBase):
         self.assertAllUnchecked(v, "неполный")
 
     def test_downgraded_fail_is_in_summary(self):
-        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:9999", "detail": "x"}
+        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:9999", "detail": "x",
+               "quote": self.Q_HANDLE}
         v = self.llm("static_ok", mode="canned",
                      env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
         self.assertAccept(v)
