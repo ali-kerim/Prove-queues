@@ -33,15 +33,24 @@ def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
         m = consumer.poll(1.0)
         if m is None:
             idle += 1
-            continue
-        idle = 0
-        if m.error() is not None:
-            continue   # служебная запись/ошибка: offset не трогаем
-        if m.value() is not None:
-            last = m.value()
-        if m.offset() is not None and m.offset() + 1 >= hi:
+        else:
+            idle = 0
+            if m.error() is not None:
+                continue   # служебная запись/ошибка: offset не трогаем
+            if m.value() is not None:
+                last = m.value()
+        if _position(consumer, tp) >= hi:
             break
     return last
+
+
+def _position(consumer, tp):
+    """Позиция консьюмера; -1 если неизвестна (отрицательные служебные значения)."""
+    try:
+        off = consumer.position([tp])[0].offset
+    except Exception:
+        return -1
+    return off if isinstance(off, int) and off >= 0 else -1
 
 
 def _restore(engine, bootstrap):
