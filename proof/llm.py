@@ -271,6 +271,18 @@ def run_llm(solution, out_dir, *, cmd, rules_dir, timeout, log=lambda m: None,
                  "detail": f"не проверено: ошибка prove: {type(e).__name__}: {e}"} for i in ids]
 
 
+BUDGET_MARKERS = ("Exceeded USD budget", "error_max_budget_usd")
+
+
+def _budget_in_output(base):
+    try:
+        with open(os.path.join(base, "llm.stdout"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    return any(m in text for m in BUDGET_MARKERS)
+
+
 def _call(cmd, cwd, prompt, base, timeout, log):
     """Запуск PROOF_LLM. Возвращает (причина сбоя или None, код причины)."""
     with open(os.path.join(base, "llm.stdout"), "wb") as so, \
@@ -295,6 +307,10 @@ def _call(cmd, cwd, prompt, base, timeout, log):
     log(f"LLM завершилась с кодом {code}")
     if code == 3:
         return "кончился бюджет LLM (код выхода 3)", WHY_LLM_BUDGET
+    if code != 0 and _budget_in_output(base):
+        # claude -p при исчерпании --max-budget-usd выходит с кодом 1 и пишет об этом
+        # в stdout (замер на реальном вызове, #15), а не с кодом 3.
+        return f"кончился бюджет LLM (код выхода {code})", WHY_LLM_BUDGET
     if code != 0:
         return f"LLM завершилась с кодом {code}", WHY_LLM_FAIL
     return None, None

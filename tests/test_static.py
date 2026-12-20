@@ -97,6 +97,11 @@ class Static(StaticBase):
         self.assertAccept(v)
         self.assertAllUnchecked(v, "бюджет")
 
+    def test_budget_exit1_with_message_is_budget(self):
+        v = self.llm("static_file_input", mode="budget1")
+        self.assertAccept(v)
+        self.assertAllUnchecked(v, "бюджет")
+
     def test_garbage_answer(self):
         v = self.llm("static_file_input", mode="garbage")
         self.assertAccept(v)

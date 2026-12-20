@@ -11,6 +11,7 @@
   garbage  пишет мусор
   nofile   ничего не пишет, код 0
   canned3  как canned, но код выхода 3 (бюджет кончился после записи ответа)
+  budget1  пишет в stdout «Exceeded USD budget», код выхода 1 (как настоящая claude -p)
   hang     спит, пока её не убьют
   noop     ничего не пишет, код 0 (как nofile)
   partial  пишет оборванный JSON: одна запись целая, вторая обрезана
@@ -62,6 +63,9 @@ def grep():
     return json.dumps({"checks": checks}, ensure_ascii=False)
 
 
+if mode == "budget1":
+    print("Error: Exceeded USD budget (0.02)")
+    sys.exit(1)
 if mode == "hang":
     import time
     time.sleep(1000)
