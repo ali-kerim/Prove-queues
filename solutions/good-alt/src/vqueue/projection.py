@@ -35,8 +35,10 @@ def queue_of(fleet, station, skip=None):
         slots.append(Slot(holder.uuid, None, holder.occupied_at, free, 0))
     waiting = []
     for u in fleet.units.values():
-        if u is skip or u is holder or not u.seen or u.target != station or u.served:
+        if u is skip or u is holder or not u.seen or u.target != station:
             continue
+        if u.served and u.leg == TO_STATION:
+            continue   # обслужена и ещё в радиусе станции; «к разгрузке» остаётся в очереди
         if now - u.ts > FRESH_S:
             continue
         eta = eta_of(fleet, u, station)
