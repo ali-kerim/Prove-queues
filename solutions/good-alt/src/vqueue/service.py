@@ -41,12 +41,13 @@ def last_state_record(consumer, tp, lo, hi, max_idle_polls=60):
             raise RuntimeError(f"changelog {STATE_TOPIC} не дочитан до офсета {hi}: "
                                f"позиция {_position(consumer, tp)}, {idle} пустых poll подряд")
         m = consumer.poll(1.0)
-        if m is None:
+        if m is None or m.error() is not None:
+            # пустой poll или ошибка (её offset может быть None): данных не прибавилось,
+            # поток одних ошибок тоже упирается в лимит, а не крутит цикл бесконечно
             idle += 1
         else:
             idle = 0
-            # запись с ошибкой пропускаем, её offset (может быть None) не трогаем
-            if m.error() is None and m.value() is not None:
+            if m.value() is not None:
                 last = m.value()
     return last
 

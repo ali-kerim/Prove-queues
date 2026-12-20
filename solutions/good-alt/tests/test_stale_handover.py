@@ -94,6 +94,27 @@ class TimeRelease(unittest.TestCase):
         self.assertEqual(holder(e), ("T-02", T0 + 230))
 
 
+class FreshnessAtReleaseMoment(unittest.TestCase):
+    """Ревью PR #45: свежесть ждущей — на момент освобождения, а не на «сейчас».
+
+    T-02 встала в очередь первой и была свежей в момент освобождения (T0+230); то, что
+    освобождение обнаружено её же сообщением в T0+256, не должно отдать станцию T-03.
+    """
+
+    def test_first_waiter_fresh_at_release_keeps_station_whoever_reports(self):
+        for reporter in ("T-02", "T-03"):
+            with self.subTest(reporter=reporter):
+                e = engine(("T-01", "T-02", "T-03"))
+                e.handle(msg("T-01", T0, IN))
+                e.handle(msg("T-02", T0 + 1, IN))
+                e.handle(msg("T-03", T0 + 5, IN))
+                e.handle(msg("T-02", T0 + 225, IN))
+                e.handle(msg("T-03", T0 + 228, IN))
+                e.handle(msg(reporter, T0 + 256, IN))
+                self.assertEqual(holder(e), ("T-02", T0 + 230))
+                self.assertEqual(members(e)[:2], ["T-02", "T-03"])
+
+
 class TwoWaiters(unittest.TestCase):
     def test_station_goes_to_first_fresh_waiter(self):
         e = engine(("T-01", "T-02", "T-03"))

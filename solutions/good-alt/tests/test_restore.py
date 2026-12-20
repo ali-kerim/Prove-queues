@@ -98,6 +98,13 @@ class Restore(unittest.TestCase):
         c = StubConsumer(items, position=lambda n: 1 if n < 12 else 3)
         self.assertEqual(last_state_record(c, "tp", 0, 3), b"new")
 
+    def test_stream_of_errors_hits_idle_limit(self):
+        # ревью PR #45: ошибки из poll не обнуляют счётчик пустых чтений
+        c = StubConsumer([Msg(0, b"old")] + [Msg(None, None, err="x")] * 100, position=1)
+        with self.assertRaises(RuntimeError):
+            last_state_record(c, "tp", 0, 3, max_idle_polls=5)
+        self.assertEqual(c.polls, 6)
+
     def test_never_reaching_high_watermark_does_not_return_old(self):
         c = StubConsumer([Msg(0, b"old")], position=1)
         with self.assertRaises(RuntimeError):

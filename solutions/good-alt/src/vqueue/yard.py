@@ -16,13 +16,16 @@ class Yard:
         self.holder[s] = unit
         return True
 
-    def release(self, station, moment, now):
+    def release(self, station, moment):
         """Станция свободна с момента `moment`; первая ждавшая машина занимает её сразу.
 
-        Только машина со свежей позицией — не старше «сейчас» (`now`) больше чем на 30 с.
-        Устаревшая исключена из очереди (Q-STALE), а занявшую станцию устаревание уже
-        не касается (Q-STALE-OCC): отдать станцию ей значило бы вернуть в очередь машину
-        без свежей позиции. Она займёт станцию своим следующим сообщением (`try_occupy`).
+        Только машина, чья позиция в момент освобождения свежая — старше `moment`
+        не больше чем на 30 с. Устаревшая исключена из очереди (Q-STALE), а занявшую
+        станцию устаревание уже не касается (Q-STALE-OCC): отдать станцию ей значило бы
+        вернуть в очередь машину без свежей позиции. Она займёт станцию своим следующим
+        сообщением (`try_occupy`). Свежесть берётся на `moment`, а не на «сейчас»:
+        станция переходит в момент освобождения, и кому она достанется, не должно
+        зависеть от того, чьё сообщение обнаружило освобождение.
         """
         h = self.holder[station]
         if h is not None:
@@ -33,7 +36,7 @@ class Yard:
         waiting = [u for u in self.units.values()
                    if u.target == station and u.at_station and not u.served
                    and u.occupied_at is None and u.entered_ts is not None
-                   and u.entered_ts <= moment and now - u.ts <= FRESH_S]
+                   and u.entered_ts <= moment and moment - u.ts <= FRESH_S]
         if waiting:
             nxt = min(waiting, key=lambda u: (u.entered_ts, u.uuid))
             nxt.occupied_at = moment
@@ -46,4 +49,4 @@ class Yard:
                 h = self.holder[station]
                 if h is None or h.occupied_at + HOLD_S > now:
                     break
-                self.release(station, h.occupied_at + HOLD_S, now)
+                self.release(station, h.occupied_at + HOLD_S)
