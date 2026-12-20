@@ -310,9 +310,11 @@ def _exit_times(telemetry_path, stations):
         try:
             m = json.loads(line)
             uid, ts, lat, lon = m["unit_uuid"], m["ts"], m["lat"], m["lon"]
+            # unit_uuid — строка; список/словарь/число не идентификатор машины, такую запись пропускаем
+            if not isinstance(uid, str):
+                continue
             if isinstance(ts, bool) or not all(isinstance(x, (int, float)) for x in (ts, lat, lon)):
                 continue
-            hash(uid)
         except (ValueError, KeyError, TypeError):
             continue
         if uid in last_ts and ts <= last_ts[uid]:
