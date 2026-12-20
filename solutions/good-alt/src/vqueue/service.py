@@ -19,16 +19,27 @@ GROUP = "vq-processor"
 log = logging.getLogger("vqueue")
 
 
-def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
+def last_state_record(consumer, tp, lo, hi, max_idle_polls=60):
     """Читает changelog с начала до high watermark и возвращает последнюю запись с данными.
 
     Последний офсет топика при транзакциях обычно занят маркером фиксации, поэтому
     читать только `hi - 1` нельзя: маркеры consumer не отдаёт, а `hi - 1` может быть пуст.
+
+    Конец чтения — только позиция `hi`. Пустой poll не значит «данных больше нет»:
+    брокер мог задержать выдачу, а за прочитанным снимком может стоять более новый,
+    с которым уже закоммичен офсет входа. Вернуть старый — потерять сообщения между
+    снимками. Если позиция `hi` не достигнута за `max_idle_polls` пустых poll подряд,
+    это ошибка: процесс падает и перезапускается, а не стартует с неполным состоянием.
     """
+    if hi <= lo:
+        return None
     consumer.assign([tp])
     last = None
     idle = 0
-    while idle < max_idle_polls:
+    while _position(consumer, tp) < hi:
+        if idle >= max_idle_polls:
+            raise RuntimeError(f"changelog {STATE_TOPIC} не дочитан до офсета {hi}: "
+                               f"позиция {_position(consumer, tp)}, {idle} пустых poll подряд")
         m = consumer.poll(1.0)
         if m is None:
             idle += 1
@@ -37,8 +48,6 @@ def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
             # запись с ошибкой пропускаем, её offset (может быть None) не трогаем
             if m.error() is None and m.value() is not None:
                 last = m.value()
-        if _position(consumer, tp) >= hi:
-            break
     return last
 
 
@@ -78,14 +87,18 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO)
 
     engine = Engine(load_site(args.config))
+    # Сначала init_transactions: он отсекает прежний экземпляр с тем же transactional.id
+    # и откатывает его незавершённую транзакцию. Только после этого changelog можно
+    # дочитать до high watermark при read_committed; иначе чтение упрётся в открытую
+    # транзакцию упавшего экземпляра.
+    producer = Producer({"bootstrap.servers": args.bootstrap, "transactional.id": GROUP + "-tx",
+                         "enable.idempotence": True})
+    producer.init_transactions()
     _restore(engine, args.bootstrap)
 
     consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": GROUP,
                          "enable.auto.commit": False, "auto.offset.reset": "earliest",
                          "isolation.level": "read_committed"})
-    producer = Producer({"bootstrap.servers": args.bootstrap, "transactional.id": GROUP + "-tx",
-                         "enable.idempotence": True})
-    producer.init_transactions()
     consumer.subscribe([IN_TOPIC])
 
     while True:

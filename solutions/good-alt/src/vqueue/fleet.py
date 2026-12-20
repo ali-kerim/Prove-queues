@@ -35,7 +35,7 @@ class Fleet:
             u.entered_ts = u.ts
         if not inside and (u.occupied_at is not None or u.served):
             if u.occupied_at is not None:
-                self.yard.release(u.target, u.ts)
+                self.yard.release(u.target, u.ts, self.now)
             u.leg, u.redirect = TO_UNLOAD, None
             u.at_station, u.seen_unload = False, False
             return
