@@ -17,8 +17,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:19.915291500 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -91,8 +91,6 @@
          if u is None:
              return []

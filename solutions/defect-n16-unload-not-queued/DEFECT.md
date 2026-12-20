@@ -22,8 +22,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:22.930449200 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -181,7 +181,7 @@
          c = self.c
          per: list[list[tuple[int, str]]] = [[] for _ in self.site.stations]

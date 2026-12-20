@@ -188,8 +188,13 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     return flat
 
 
+def general_ids(name):
+    """Общие проверки каждого сценария: prove добавляет их сам, в expected.json их нет."""
+    return [f"T-AT:{name}:at-within-input", f"Q-START:{name}:no-overlap"]
+
+
 def _ids(exp):
-    return [c["id"] for c in exp["checks"]] + [f"T-AT:{exp['scenario']}:at-within-input"]
+    return [c["id"] for c in exp["checks"]] + general_ids(exp["scenario"])
 
 
 def _scenario_error(ids, text, name, why):
@@ -208,7 +213,7 @@ def _run_failed(exp, info):
     name = exp["scenario"]
     rid = f"RUN-EXIT:{name}"
     out = [{"id": rid, "status": "fail", "detail": info, "scenario": name}]
-    ids = [c["id"] for c in exp["checks"]] + [f"T-AT:{name}:at-within-input"]
+    ids = [c["id"] for c in exp["checks"]] + general_ids(name)
     out += [{"id": i, "status": "fail", "scenario": name, "detail": f"выход не сравнивался: {info}"}
             for i in ids]
     return out

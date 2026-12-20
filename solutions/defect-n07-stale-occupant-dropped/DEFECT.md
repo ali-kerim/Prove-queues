@@ -10,25 +10,28 @@
 
 ## Результат `prove` (без LLM, `PROOF_LLM=false`)
 
-Вердикт: `reject`; проверок `fail`: 2. Проверка из этого файла среди `fail`: да.
+Вердикт: `reject`; проверок `fail`: 3. Проверка из этого файла среди `fail`: да.
 
 Список `fail`:
 - `Q-STALE-OCC:oc-free-230-silent:occupant-stale`
 - `OC-WAIT:oc-free-230-silent:waiting-in-radius`
+- `Q-START:oc-free-230-silent:no-overlap`
 
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:20.842020700 +0300
-@@ -192,7 +192,8 @@
-             entries = []
-             prev_free = None
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
+@@ -194,8 +194,9 @@
              occupant, t, _ = self.occ[s]
--            if occupant is not None and occupant != exclude and self._busy(s, now):
-+            if (occupant is not None and occupant != exclude and self._busy(s, now)
-+                    and now - self.units[occupant].last_ts <= c.fresh_s):
-                 prev_free = t + c.occupy_s
-                 entries.append((occupant, None, t, prev_free, 0))
-             for eta, uid in lst:
+             if occupant is not None and occupant != exclude:
+                 if self._busy(s, now):
+-                    prev_free = t + c.occupy_s
+-                    entries.append((occupant, None, t, prev_free, 0))
++                    if now - self.units[occupant].last_ts <= c.fresh_s:
++                        prev_free = t + c.occupy_s
++                        entries.append((occupant, None, t, prev_free, 0))
+                 else:
+                     # Станция уже свободна, но ждущая машина ещё не заняла её (сообщения от неё
+                     # не было): начало обслуживания не раньше освобождения, а не её приезда.
 ```

@@ -2,6 +2,8 @@
 «Как сравнивает prove» в generator/FORMAT.md. Только стандартная библиотека."""
 
 import json
+import math
+import os
 from datetime import datetime, timezone
 
 EPS = 1e-6  # запас на сравнение «не позже» (доли секунды при разборе времени)
@@ -283,6 +285,107 @@ def check_at_within_input(scenario, max_ts, queue_pubs, decision_pubs, read_erro
     return cid, "pass", "at всех публикаций не позже наибольшего ts входа"
 
 
+NO_OVERLAP_TOL_S = 1  # запись времени целыми секундами (A-ISO-FORM): расхождение в 1 с — округление
+RADIUS_M = 50  # ST-AT / OC-FREE-EXIT
+
+
+def _distance_m(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371000.0 * math.asin(math.sqrt(a))
+
+
+def _exit_times(telemetry_path, stations):
+    """{(машина, станция): [ts сообщений вне радиуса станции]} по входу; нужен «наблюдаемый выход»."""
+    out = {}
+    try:
+        with open(telemetry_path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            m = json.loads(line)
+            uid, ts, lat, lon = m["unit_uuid"], m["ts"], m["lat"], m["lon"]
+            if isinstance(ts, bool) or not all(isinstance(x, (int, float)) for x in (ts, lat, lon)):
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        for sid, (slat, slon) in stations.items():
+            if _distance_m(lat, lon, slat, slon) >= RADIUS_M:
+                out.setdefault((uid, sid), []).append(ts)
+    return out
+
+
+def _stations(site_path):
+    try:
+        with open(site_path, encoding="utf-8") as f:
+            return {s["station_uuid"]: (float(s["lat"]), float(s["lon"])) for s in json.load(f)["stations"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def check_no_overlap(scenario, queue_pubs, read_errors, telemetry_path=None):
+    """Q-START:<сценарий>:no-overlap — общая проверка каждого сценария: начало обслуживания
+    не раньше освобождения станции (ТЗ: `service_start` — приезд либо освобождение станции,
+    если оно позже). Не зависит от контрольных точек, смотрит каждую публикацию очереди.
+    1) внутри публикации: старт следующей записи не раньше `free_at` предыдущей;
+    2) при смене машины во главе очереди: старт новой не раньше наблюдаемого выхода прежней
+       из радиуса 50 м (по входу) или её `free_at`, смотря что раньше. Прежняя к этому времени
+       уже могла переехать в конец очереди, поэтому по одной публикации это не видно."""
+    cid = f"Q-START:{scenario}:no-overlap"
+    if read_errors:
+        return cid, "fail", "выход не разобран: " + "; ".join(read_errors[:5])
+    tol = NO_OVERLAP_TOL_S + EPS
+    bad = []
+
+    def t(v):
+        try:
+            return parse_time(v)
+        except BadTime:
+            return None  # битое время ловят сравнения с ожидаемым
+
+    for n, pub in enumerate(queue_pubs, 1):
+        queue = pub.get("queue")
+        if not isinstance(queue, list):
+            continue
+        for a, b in zip(queue, queue[1:]):
+            if not (isinstance(a, dict) and isinstance(b, dict)):
+                continue
+            free_a, start_b = t(a.get("free_at")), t(b.get("service_start"))
+            if free_a is not None and start_b is not None and start_b < free_a - tol:
+                bad.append(f"queue.v1 #{n} ({pub.get('station_uuid')} на {pub.get('at')}): "
+                           f"{b.get('unit_uuid')} начинает {b.get('service_start')}, "
+                           f"а {a.get('unit_uuid')} освобождает станцию только {a.get('free_at')}")
+
+    stations = _stations(os.path.join(os.path.dirname(telemetry_path), "site.json")) if telemetry_path else {}
+    if stations:
+        outside = _exit_times(telemetry_path, stations)
+        last_head = {}
+        for n, pub in enumerate(queue_pubs, 1):
+            sid, queue = pub.get("station_uuid"), pub.get("queue")
+            if not isinstance(queue, list):
+                continue
+            head = queue[0] if queue and isinstance(queue[0], dict) else None
+            prev = last_head.get(sid)
+            last_head[sid] = head
+            if not (prev and head and prev.get("eta") is None and prev.get("unit_uuid") != head.get("unit_uuid")):
+                continue
+            begin, free, new_start = t(prev.get("service_start")), t(prev.get("free_at")), t(head.get("service_start"))
+            if begin is None or free is None or new_start is None:
+                continue
+            exits = [x for x in outside.get((prev.get("unit_uuid"), sid), []) if x > begin]
+            free_by = min([free] + exits[:1] if not exits else [free, min(exits)])  # первое сообщение вне радиуса после занятия
+            if new_start < free_by - tol:
+                bad.append(f"queue.v1 #{n} ({sid} на {pub.get('at')}): {head.get('unit_uuid')} начинает "
+                           f"{head.get('service_start')}, а {prev.get('unit_uuid')} освободила станцию только в "
+                           f"{datetime.fromtimestamp(free_by, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}")
+    if bad:
+        return cid, "fail", ("начало обслуживания не может быть раньше освобождения станции прежней "
+                             "машиной: " + "; ".join(bad[:3]) + (f" (и ещё {len(bad) - 3})" if len(bad) > 3 else ""))
+    return cid, "pass", "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+
+
 def compare_scenario(expected, telemetry_path, workdir):
     """Список проверок [(id, status, detail)] по выходу в workdir."""
     scenario = expected["scenario"]
@@ -307,4 +410,5 @@ def compare_scenario(expected, telemetry_path, workdir):
         out.append((spec["id"], status, detail))
     out.append(check_at_within_input(scenario, max_input_ts(telemetry_path),
                                      queue_pubs, decision_pubs, errors))
+    out.append(check_no_overlap(scenario, queue_pubs, errors, telemetry_path))
     return out

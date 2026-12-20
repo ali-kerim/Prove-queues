@@ -111,7 +111,7 @@ class Scenarios(Base):
         v = self.prove("crash")
         self.assertReject(v, "RUN-EXIT:tz-example", "кодом 1", "boom")
         # fail всех проверок сценария
-        self.assertEqual(len(self.fails(v)), 4)
+        self.assertEqual(len(self.fails(v)), 5)  # RUN-EXIT, две проверки expected, две общие (T-AT, Q-START)
 
     def test_hang_rejected_and_group_killed(self):
         v = self.prove("hang", env={"PROVE_RUN_TIMEOUT": "3"})
@@ -310,7 +310,7 @@ class Compare(unittest.TestCase):
 
     def test_exact(self):
         r = self._scenario([self.pub()], None)
-        self.assertEqual([x[1] for x in r], ["pass", "pass"])
+        self.assertEqual([x[1] for x in r], ["pass", "pass", "pass"])
 
     def test_null_only_matches_null(self):
         r = self._scenario([self.pub(eta="2026-09-15T11:59:00Z")], None)
@@ -342,6 +342,66 @@ class Compare(unittest.TestCase):
         p["queue"].append(dict(p["queue"][0], unit_uuid="T-02"))
         r = self._scenario([p], None)
         self.assertIn("длина очереди", r[0][2])
+
+    def _overlap(self, start2, free1="2026-09-15T12:03:50Z"):
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        pub = {"station_uuid": "S1", "at": "2026-09-15T12:01:05Z", "queue": [
+            {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T12:00:00Z", "free_at": free1,
+             "wait_seconds": 0},
+            {"unit_uuid": "T-02", "eta": "2026-09-15T12:00:10Z", "service_start": start2,
+             "free_at": "2026-09-15T12:07:40Z", "wait_seconds": 0}]}
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write(json.dumps(pub) + "\n")
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write('{"unit_uuid":"T-01","ts":1789473665}\n')
+        r = compare_scenario({"scenario": "s", "checks": []}, os.path.join(d, "t.jsonl"), d)
+        return [x for x in r if x[0] == "Q-START:s:no-overlap"][0]
+
+    def test_start_before_previous_free_at_fails(self):
+        # как у good в oc-wait-handover: старт ждущей = её приезд, хотя станция занята до 12:03:50
+        r = self._overlap("2026-09-15T12:00:10Z")
+        self.assertEqual(r[1], "fail")
+        self.assertIn("T-02 начинает 2026-09-15T12:00:10Z", r[2])
+
+    def _handover(self, start_v):
+        """T-01 стояла на S1, её сообщение вне радиуса 12:01:05; в публикации в 12:01:05 во главе T-02."""
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "site.json"), "w") as f:
+            json.dump({"stations": [{"station_uuid": "S1", "lat": 49.1737661, "lon": 142.6601}]}, f)
+        t0 = 1789473600
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            for ts, lat in ((t0, 49.1736312), (t0 + 30, 49.1736312), (t0 + 65, 49.1700)):
+                f.write(json.dumps({"unit_uuid": "T-01", "ts": ts, "lat": lat, "lon": 142.6601, "speed_kmh": 0}) + "\n")
+        pubs = [
+            {"station_uuid": "S1", "at": "2026-09-15T12:00:10Z", "queue": [
+                {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T12:00:00Z",
+                 "free_at": "2026-09-15T12:03:50Z", "wait_seconds": 0}]},
+            # T-01 к этому моменту уже уехала и в хвосте очереди: соседом T-02 не является
+            {"station_uuid": "S1", "at": "2026-09-15T12:01:05Z", "queue": [
+                {"unit_uuid": "T-02", "eta": "2026-09-15T12:00:10Z", "service_start": start_v,
+                 "free_at": "2026-09-15T12:04:55Z", "wait_seconds": 0},
+                {"unit_uuid": "T-01", "eta": "2026-09-15T12:17:40Z", "service_start": "2026-09-15T12:17:40Z",
+                 "free_at": "2026-09-15T12:21:30Z", "wait_seconds": 0}]}]
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write("".join(json.dumps(p) + "\n" for p in pubs))
+        r = compare_scenario({"scenario": "s", "checks": []}, os.path.join(d, "t.jsonl"), d)
+        return [x for x in r if x[0] == "Q-START:s:no-overlap"][0]
+
+    def test_handover_before_observed_exit_fails(self):
+        r = self._handover("2026-09-15T12:00:10Z")  # старт = приезд T-02, станция занята до 12:01:05
+        self.assertEqual(r[1], "fail")
+        self.assertIn("T-01 освободила станцию только в 2026-09-15T12:01:05Z", r[2])
+
+    def test_handover_at_exit_or_next_second_passes(self):
+        self.assertEqual(self._handover("2026-09-15T12:01:05Z")[1], "pass")
+        self.assertEqual(self._handover("2026-09-15T12:01:06Z")[1], "pass")  # второе прочтение момента передачи
+
+    def test_start_at_or_after_previous_free_at_passes(self):
+        self.assertEqual(self._overlap("2026-09-15T12:03:50Z")[1], "pass")
+        self.assertEqual(self._overlap("2026-09-15T12:03:49Z")[1], "pass")  # округление до секунды
+        self.assertEqual(self._overlap("2026-09-15T12:03:48Z")[1], "fail")
 
 
 if __name__ == "__main__":

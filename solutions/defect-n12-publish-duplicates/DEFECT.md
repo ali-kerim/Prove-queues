@@ -18,9 +18,9 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:21.924124500 +0300
-@@ -206,8 +206,6 @@
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
+@@ -211,8 +211,6 @@
          out = []
          for s, entries in enumerate(self._queues(self.now)):
              key = tuple(entries)

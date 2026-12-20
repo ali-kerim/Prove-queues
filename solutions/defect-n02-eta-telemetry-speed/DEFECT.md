@@ -27,8 +27,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:19.709779200 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -134,7 +134,7 @@
          v = self.c.speed_ms
          if u.state == TO_STATION:

@@ -19,8 +19,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:22.423907600 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -99,7 +99,7 @@
          first = u.last_ts is None
          u.last_ts = ts

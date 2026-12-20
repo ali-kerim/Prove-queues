@@ -89,6 +89,7 @@
 - Время — как момент, а не как строка (`A-ISO-FORM`).
 - Проверку с пустой ожидаемой очередью не строим (`A-EMPTY-QUEUE`).
 - Общая проверка `T-AT:<сценарий>:at-within-input` добавляется самим `prove`: `at` каждой публикации не больше наибольшего `ts` во входе.
+- Общая проверка `Q-START:<сценарий>:no-overlap` тоже добавляется самим `prove`: в каждой публикации очереди начало обслуживания не раньше освобождения станции предыдущей машиной (подробно — `generator/FORMAT.md`, п. 8).
 
 Проверка: `tz-example` — проверка `Q-WAIT:tz-example:after-occupant` (queue, 2 записи) и `R-TRIGGER:tz-example:far-no-decision` (`expect: []`); `FillCheckTest.test_waiter_fields_skipped`, `test_empty_queue_is_refused`; `proof/compare.py` реализует сравнение.
 
