@@ -2,7 +2,7 @@
 
 Папки этой директории пишет генератор (`python3 -m generator.gen`), описания — в `generator/gen/definitions.py` и модулях рядом. Формат — [`generator/FORMAT.md`](../FORMAT.md), правила — [`rules/spec.md`](../../rules/spec.md).
 
-Всего 25 сценариев: `tz-example` (пример из ТЗ, ответ дан в самом ТЗ), 16 на `ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-*`, `RUN-*` и 8 на `R-*`, `P-*`.
+Всего 26 сценариев: `tz-example` (пример из ТЗ, ответ дан в самом ТЗ), 17 на `ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-*`, `RUN-*` и 8 на `R-*`, `P-*`.
 
 ## Состояние, занятие, очередь, время, дубли (`ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-BAD-LINE`, `RUN-*`)
 
@@ -24,6 +24,7 @@
 | `t-now-max` | первое сообщение другой машины пришло с ts меньше «сейчас»: «сейчас» не уменьшается, `at` — наибольший ts | `T-NOW`, `T-AT` |
 | `dd-late-newer` | отстающий поток машины: опоздавшие, но более новые сообщения учитываются — станция освобождается, ждущая занимает её | `DD-LATE-NEWER` |
 | `dd-ignore-same-ts` | дубль, сообщение с тем же ts и другими координатами (очередь была бы другой), повтор старого сообщения — игнорируются целиком | `DD-IGNORE` |
+| `dd-ignore-old-far` | в конце потока — старое сообщение машины (ts меньше учтённого) с далёкими координатами, после него учтённые сообщения: очередь не меняется | `DD-IGNORE` |
 | `in-bad-line` | обрезанный JSON, мусор и пустая строка среди нормальных: прогон идёт дальше | `IN-BAD-LINE` |
 | `run-smoke` | две занятые станции, рекомендаций нет: файл `decision.v1.jsonl` пуст или отсутствует | `RUN-FILES`, `RUN-EXIT` |
 
@@ -57,7 +58,7 @@
 | `Q-HORIZON` | `q-horizon-edge` | |
 | `Q-STALE` | `q-stale-fresh-edge`, `q-stale-return` | `oc-free-230-silent` |
 | `Q-STALE-OCC` | `oc-free-230-silent` | |
-| `DD-IGNORE` | `dd-ignore-same-ts` | `dd-late-newer` |
+| `DD-IGNORE` | `dd-ignore-same-ts`, `dd-ignore-old-far` | `dd-late-newer` |
 | `DD-LATE-NEWER` | `dd-late-newer` | `t-now-max` |
 | `IN-BAD-LINE` | `in-bad-line` | |
 | `RUN-EXIT` | | `run-smoke` (код выхода не 0 — `fail` всех проверок любого сценария) |
