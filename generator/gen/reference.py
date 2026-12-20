@@ -86,6 +86,7 @@ class Model:
         self.own = dict(site["units"])
         self.units = {}
         self.occupant = {sid: None for sid in self.stations}  # станция -> (машина, момент занятия)
+        self.freed = {sid: None for sid in self.stations}  # станция -> момент последнего освобождения (OC-FREE-EXIT)
         self.now = None
         self.lines = 0
         self.now_after = []  # «сейчас» после каждой строки (None — до первого учтённого сообщения)
@@ -137,6 +138,7 @@ class Model:
                 occ = self.occupant[u.target]
                 if occ is not None and occ[0] == uid:
                     self.occupant[u.target] = None
+                    self.freed[u.target] = min(occ[1] + SERVICE_S, u.ts)  # Q-START: не раньше освобождения
                 u.mode, u.phase, u.target, u.seen_unload = "move", "to_unload", u.own, False
             return
         if u.mode == "waiting":
@@ -200,7 +202,7 @@ class Model:
             movers.append({"unit": uid, "kind": kind, "eta": eta, "travel": travel, "ts": u.ts})
         movers.sort(key=lambda e: (e["eta"], e["unit"]))
         out = []
-        prev_free = None
+        prev_free = self.freed[sid] if occ is None else None  # станцию освободили: старт не раньше этого
         if occ is not None and occ[0] != exclude:
             release = occ[1] + SERVICE_S
             prev_free = release
