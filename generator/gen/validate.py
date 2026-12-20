@@ -16,7 +16,7 @@ TRIGGER_M = 1500
 MARGIN = {RADIUS_M: 0.25, TRIGGER_M: 7.5}
 SITE_KEYS = {"stations", "unload", "units"}
 MSG_KEYS = ["unit_uuid", "ts", "lat", "lon", "speed_kmh"]
-CHECK_KINDS = ("queue", "decisions")
+CHECK_KINDS = ("queue", "decisions", "no_repeat")
 
 
 class Problem:
@@ -142,6 +142,12 @@ def _check_expected_shape(path, expected, add):
                         add("EXPECTED-FORMAT", "%s: непустой expect, нет поля %s" % (where, k))
                 if any(not isinstance(x, dict) or "unit_uuid" not in x for x in c["expect"]):
                     add("EXPECTED-FORMAT", "%s: в элементах expect обязателен unit_uuid" % where)
+        elif kind == "no_repeat":
+            if not isinstance(c.get("station_uuid"), str):
+                add("EXPECTED-FORMAT", "%s: kind no_repeat, нужна station_uuid (станция или \"*\")" % where)
+            for k in ("expect", "compare", "tolerance_s"):
+                if k in c:
+                    add("EXPECTED-FORMAT", "%s: у kind no_repeat поля %s нет" % (where, k))
         else:
             add("EXPECTED-FORMAT", "%s: kind должен быть один из %s" % (where, CHECK_KINDS))
 
@@ -308,10 +314,13 @@ def _check_reference(path, expected, site, add):
                 add("REFERENCE", "%s: compare.publication %s, должно быть %s (at сравнивается, только если последнее "
                     "учтённое сообщение меняет состав или порядок очереди)"
                     % (cid, got, filled["compare"]["publication"]))
-        if not _same(c.get("expect"), filled["expect"]):
+        if "expect" in filled and not _same(c.get("expect"), filled["expect"]):
             add("REFERENCE", "%s: expect расходится с расчётом: %s" % (
                 cid, json.dumps(filled["expect"], ensure_ascii=False)))
         _check_times(cid, info, add)
+        if filled["kind"] == "no_repeat" and not info["repeat_chances"]:
+            add("NO-REPEAT-VACUOUS", "%s: ни одно сообщение до контрольной точки не оставляет очередь без изменений: "
+                "решение, публикующее на каждое сообщение, этой проверкой не поймано" % cid)
 
 
 def _gap_ok(gap, tol):
