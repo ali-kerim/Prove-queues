@@ -203,6 +203,15 @@ class ReferenceValidationTest(unittest.TestCase):
             s.msg("T-01", T0 + 10, S1 - 15, 0)
         self.assertIn("ETA-BASE", self.codes(self.write(queue_scenario(old, "que"))))
 
+    def test_eta_base_unloading_unit(self):
+        # A-ETA-BASE для машины «к разгрузке»: T-01 заняла S1 в 0 с, в 10 с вышла (60 м от S1) и больше не писала;
+        # в 20 с «сейчас» двигает T-02 (1600 м от S1). Приезд T-01 считается от её позиции в 10 с, а не от «сейчас»
+        def unloading(s):
+            s.msg("T-01", T0 + 10, S1 + 60, 36)
+            s.msg("T-02", T0 + 20, S1 - 1600, 36)
+        probs = validate_scenario(self.write(queue_scenario(unloading, "que")))
+        self.assertTrue(any(p.code == "ETA-BASE" and "T-01" in p.message for p in probs), probs)
+
     def test_tie_margin(self):
         # A-WAIT-TIE: ожидание у S3 — 3 с, у выбранной S4 — 0: разница 3 ≤ допуска 4,3, и S3 не «ровно нулевая»
         info = {"gaps": [], "base_issues": [], "tol": 4.3, "decisions": [{

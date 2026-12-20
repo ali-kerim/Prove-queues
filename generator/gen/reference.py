@@ -14,6 +14,7 @@
 """
 import json
 import math
+import sys
 from datetime import datetime, timezone
 
 from .geo import distance_m, tolerance_s
@@ -55,7 +56,7 @@ def _parse_msg(text):
         return None
     try:
         if (isinstance(m["unit_uuid"], str) and isinstance(m["ts"], int) and not isinstance(m["ts"], bool)
-                and all(isinstance(m[k], (int, float)) and not isinstance(m[k], bool)
+                and all(isinstance(m[k], (int, float)) and not isinstance(m[k], bool) and math.isfinite(m[k])
                         for k in ("lat", "lon", "speed_kmh"))):
             return m
     except KeyError:
@@ -342,7 +343,6 @@ def fill_check(site, lines, spec):
 
 def main(argv):
     """python3 -m generator.gen.reference <папка сценария>...: расчёт по входу и сверка с expected.json."""
-    import sys
     from pathlib import Path
     from .validate import _same
     bad = 0
@@ -363,5 +363,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(main(sys.argv[1:]))

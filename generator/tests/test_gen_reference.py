@@ -161,6 +161,13 @@ class QueueTest(unittest.TestCase):
 
 
 class TimeAndDuplicatesTest(unittest.TestCase):
+    def test_nan_and_infinity_are_bad_lines(self):
+        # NaN и Infinity python разбирает как числа, но сообщением telemetry.v1 это не считается (как в валидаторе)
+        m = reference.Model(SITE)
+        self.assertFalse(m.feed('{"unit_uuid": "T-01", "ts": 5, "lat": NaN, "lon": 142.6601, "speed_kmh": 0}'))
+        self.assertFalse(m.feed('{"unit_uuid": "T-02", "ts": 5, "lat": 49.1, "lon": 142.6601, "speed_kmh": Infinity}'))
+        self.assertIsNone(m.now)
+
     def test_t_now_and_dd_ignore(self):
         # T-NOW, DD-IGNORE: пример из каталога. «Сейчас» после каждой строки (секунды от T0):
         #  1 T-01 ts 0 -> 0;  2 T-02 ts 5 -> 5;  3 T-01 ts 0 (дубль) -> 5;
