@@ -39,7 +39,7 @@ cat out/good/summary.txt   # код выхода 0 и при accept, и при r
 | `rules/angles/` | три «угла» проверки по коду: сбой разбора потока, доставка, рестарт |
 | `generator/` | генератор площадки, телеметрии и ожидаемого выхода; `generator/scenarios/` — 26 готовых сценариев |
 | `solutions/` | решения, на которых проверялся `prove`: `good`, `good-alt`, 24 копии с дефектом (у каждой `DEFECT.md`) |
-| `tests/` | тесты `prove` (`python3.11 -m unittest discover -s tests`) |
+| `tests/` | тесты `prove` (`python3 -m unittest discover -s tests`, нужен Python 3.11+) |
 | `CALIBRATION.md` | измерение `prove` на 26 решениях |
 | `example-out/` | результат `prove` на одной копии с дефектом |
 
