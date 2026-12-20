@@ -117,6 +117,7 @@ class Static(StaticBase):
                        env={"PROOF_LLM": ""})
         self.assertAccept(v)
         self.assertAllUnchecked(v, "PROOF_LLM")
+        self.assertFalse(os.path.exists(os.path.join(self.out_dir, "work", "llm-solution")))
 
     def test_llm_timeout(self):
         v = self.llm("static_ok", mode="hang", env={"PROVE_LLM_LIMIT": "3"})

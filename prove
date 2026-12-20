@@ -86,11 +86,12 @@ def main(argv=None):
     llm_limit = float(os.environ.get("PROVE_LLM_LIMIT", LLM_LIMIT_S))
 
     # Копия решения для LLM — до запуска этапов: run сценариев меняет папку решения.
-    prepared = prepare_llm(solution, out)
+    llm_cmd = os.environ.get("PROOF_LLM", "")
+    prepared = prepare_llm(solution, out) if llm_cmd.strip() else None
 
     def stage_llm():
         left = t_start + llm_limit - time.monotonic()
-        checks = run_llm(solution, out, cmd=os.environ.get("PROOF_LLM", ""), rules_dir=rules,
+        checks = run_llm(solution, out, cmd=llm_cmd, rules_dir=rules,
                          timeout=left, log=log, prepared=prepared)
         for c in checks:
             c["llm"] = True
