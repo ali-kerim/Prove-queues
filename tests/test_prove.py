@@ -1,0 +1,273 @@
+"""Тесты prove. Запуск в Linux/WSL: bash tests/run_wsl.sh
+Долгие тесты (50 копий сценария) включаются переменной PROVE_LONG_TESTS=1."""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from proof.compare import parse_time, compare_scenario  # noqa: E402
+
+PROVE = os.path.join(ROOT, "prove")
+FAKE = os.path.join(ROOT, "tests", "fake_solutions", "fake")
+EXAMPLE = os.path.join(ROOT, "generator", "scenarios", "tz-example")
+LONG = os.environ.get("PROVE_LONG_TESTS") == "1"
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="prove-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def solution(self, mode):
+        d = os.path.join(self.tmp, "sol-" + mode)
+        shutil.copytree(FAKE, d)
+        os.chmod(os.path.join(d, "run"), 0o755)
+        with open(os.path.join(d, "mode"), "w") as f:
+            f.write(mode)
+        return d
+
+    def scenarios(self, copies=1):
+        d = os.path.join(self.tmp, "scenarios")
+        if os.path.exists(d):
+            return d
+        os.makedirs(d)
+        for i in range(copies):
+            name = "tz-example" if copies == 1 else f"tz-copy-{i:02d}"
+            dst = os.path.join(d, name)
+            shutil.copytree(EXAMPLE, dst)
+            p = os.path.join(dst, "expected.json")
+            with open(p) as f:
+                exp = json.load(f)
+            exp["scenario"] = name
+            for c in exp["checks"]:
+                c["id"] = c["id"].replace("tz-example", name)
+            with open(p, "w") as f:
+                json.dump(exp, f)
+        return d
+
+    def prove(self, mode, env=None, cwd=None, scenarios=None, timeout=900):
+        sol = self.solution(mode)
+        out = os.path.join(self.tmp, "out-" + mode)
+        e = dict(os.environ, PROVE_SCENARIOS=scenarios or self.scenarios())
+        e.update(env or {})
+        t0 = time.monotonic()
+        r = subprocess.run([PROVE, "--task", os.path.join(ROOT, "test-task.md"), "--solution", sol,
+                            "--out", out], cwd=cwd, env=e, capture_output=True, text=True, timeout=timeout)
+        self.elapsed = time.monotonic() - t0
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.sol_dir, self.out_dir = sol, out
+        with open(os.path.join(out, "verdict.json")) as f:
+            return json.load(f)
+
+    def fails(self, v):
+        return [c for c in v["checks"] if c["status"] == "fail"]
+
+    def assertAccept(self, v):
+        self.assertEqual(v["verdict"], "accept", json.dumps(self.fails(v), ensure_ascii=False))
+
+    def assertReject(self, v, *needles):
+        self.assertEqual(v["verdict"], "reject")
+        text = json.dumps(self.fails(v), ensure_ascii=False)
+        for n in needles:
+            self.assertIn(n, text)
+
+
+class Scenarios(Base):
+    def test_good_accept_and_format(self):
+        v = self.prove("good")
+        self.assertAccept(v)
+        self.assertEqual(set(v), {"verdict", "checks"})
+        ids = [c["id"] for c in v["checks"]]
+        self.assertIn("Q-WAIT:tz-example:after-occupant", ids)
+        self.assertIn("T-AT:tz-example:at-within-input", ids)
+        for c in v["checks"]:
+            self.assertEqual(set(c), {"id", "status", "detail"})
+            self.assertIn(c["status"], ("pass", "fail"))
+
+    def test_wait_zero_rejected(self):
+        v = self.prove("wait0")
+        self.assertReject(v, "wait_seconds", "ожидали 40", "получили 0")
+
+    def test_crash_rejected(self):
+        v = self.prove("crash")
+        self.assertReject(v, "RUN-EXIT:tz-example", "кодом 1", "boom")
+        # fail всех проверок сценария
+        self.assertEqual(len(self.fails(v)), 4)
+
+    def test_hang_rejected_and_group_killed(self):
+        v = self.prove("hang", env={"PROVE_RUN_TIMEOUT": "3"})
+        self.assertReject(v, "не завершился за 3 с")
+        with open(os.path.join(self.out_dir, "work", "tz-example", "child.pid")) as f:
+            pid = int(f.read())
+        time.sleep(0.3)
+        alive = False
+        try:
+            with open(f"/proc/{pid}/cmdline") as f:
+                alive = "sleep" in f.read()
+        except OSError:
+            pass
+        self.assertFalse(alive, "дочерний процесс пережил таймаут")
+
+    def test_extra_recommendation_wallclock(self):
+        v = self.prove("extra_rec")
+        self.assertReject(v, "T-AT:tz-example:at-within-input", "позже наибольшего ts входа")
+
+    def test_needs_network_rejected(self):
+        v = self.prove("needs_net")
+        self.assertReject(v, "RUN-EXIT:tz-example", "network unreachable")
+
+    def test_tries_network_but_correct_accepted(self):
+        self.assertAccept(self.prove("tries_net_ok"))
+
+    def test_time_forms_not_rejected(self):
+        for mode in ("plus00", "fraction", "naive", "tz", "off2", "mixed", "nodecision", "intermediate"):
+            with self.subTest(mode=mode):
+                self.assertAccept(self.prove(mode))
+
+    def test_off_by_more_than_tolerance_rejected(self):
+        sol = self.solution("off2")
+        s = self.scenarios()
+        p = os.path.join(s, "tz-example", "expected.json")
+        with open(p) as f:
+            exp = json.load(f)
+        exp["checks"][0]["tolerance_s"] = 1.9
+        with open(p, "w") as f:
+            json.dump(exp, f)
+        out = os.path.join(self.tmp, "o")
+        subprocess.run([PROVE, "--task", "x", "--solution", sol, "--out", out],
+                       env=dict(os.environ, PROVE_SCENARIOS=s), check=True, capture_output=True)
+        with open(os.path.join(out, "verdict.json")) as f:
+            v = json.load(f)
+        self.assertReject(v, "допуск 1.9")
+
+    def test_without_unshare(self):
+        fake = os.path.join(self.tmp, "unshare-broken")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n")
+        os.chmod(fake, 0o755)
+        v = self.prove("good", env={"PROVE_UNSHARE": fake})
+        self.assertAccept(v)
+        sb = [c for c in v["checks"] if c["id"] == "RUN-EXIT:sandbox"]
+        self.assertEqual(len(sb), 1)
+        self.assertEqual(sb[0]["status"], "pass")
+        self.assertIn("предупреждение", sb[0]["detail"])
+        # сами сценарии прогнаны
+        self.assertIn("Q-WAIT:tz-example:after-occupant", [c["id"] for c in v["checks"]])
+
+    def test_without_unshare_missing_command(self):
+        v = self.prove("good", env={"PROVE_UNSHARE": "/nonexistent/unshare"})
+        self.assertAccept(v)
+        self.assertIn("RUN-EXIT:sandbox", [c["id"] for c in v["checks"]])
+
+    def test_other_cwd(self):
+        v = self.prove("good", cwd="/tmp", env={"PROVE_SCENARIOS": ""})
+        self.assertAccept(v)  # сценарии найдены рядом с prove
+        self.assertIn("Q-WAIT:tz-example:after-occupant", [c["id"] for c in v["checks"]])
+
+    def test_not_started_scenarios_pass_with_note(self):
+        s = self.scenarios(copies=6)
+        v = self.prove("sleep30", scenarios=s, env={"FAKE_SLEEP": "2", "PROVE_JOBS": "2",
+                                                    "PROVE_START_LIMIT": "3"})
+        self.assertAccept(v)
+        notes = [c for c in v["checks"] if "не хватило времени" in c["detail"]]
+        self.assertTrue(notes)
+        self.assertTrue(all(c["status"] == "pass" for c in notes))
+
+    @unittest.skipUnless(LONG, "долгий: PROVE_LONG_TESTS=1")
+    def test_long_hang_50(self):
+        v = self.prove("hang", scenarios=self.scenarios(50))
+        self.assertReject(v, "не завершился за 60 с")
+        self.assertLess(self.elapsed, 600)
+        self.assertTrue([c for c in v["checks"] if "не хватило времени" in c["detail"]])
+
+    @unittest.skipUnless(LONG, "долгий: PROVE_LONG_TESTS=1")
+    def test_long_sleep30_50(self):
+        v = self.prove("sleep30", scenarios=self.scenarios(50))
+        self.assertAccept(v)
+        self.assertLess(self.elapsed, 600)
+
+
+class Executable(unittest.TestCase):
+    def test_prove_is_executable_in_git(self):
+        r = subprocess.run(["git", "ls-files", "-s", "prove"], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0 or not r.stdout:
+            self.skipTest("нет git-индекса")
+        self.assertTrue(r.stdout.startswith("100755"), r.stdout)
+
+
+class Compare(unittest.TestCase):
+    def test_parse_time_forms(self):
+        base = parse_time("2026-09-15T12:00:00Z")
+        for s in ("2026-09-15T12:00:00+00:00", "2026-09-15T12:00:00", "2026-09-15T12:00:00.000Z",
+                  "2026-09-15T12:00:00.000000+00:00", "2026-09-15T15:00:00+03:00"):
+            self.assertEqual(parse_time(s), base, s)
+        self.assertAlmostEqual(parse_time("2026-09-15T12:00:00.5Z"), base + 0.5)
+
+    def _scenario(self, queue_lines, queue_expect, tol=2.32, skip=None):
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write("".join(json.dumps(x) + "\n" for x in queue_lines))
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write('{"unit_uuid":"T-01","ts":1789473600}\nбитая строка\n')
+        entry = {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T11:59:30Z",
+                 "free_at": "2026-09-15T12:03:20Z", "wait_seconds": 0}
+        if skip:
+            entry["skip"] = skip
+        exp = {"scenario": "s", "checks": [{
+            "id": "Q:s", "kind": "queue", "station_uuid": "S1", "checkpoint": "2026-09-15T12:00:00Z",
+            "compare": {"publication": ["at"], "entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+            "tolerance_s": tol, "expect": {"at": "2026-09-15T12:00:00Z", "queue": [entry]}}]}
+        return compare_scenario(exp, os.path.join(d, "t.jsonl"), d)
+
+    def pub(self, **kw):
+        e = {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T11:59:30Z",
+             "free_at": "2026-09-15T12:03:20Z", "wait_seconds": 0}
+        e.update(kw)
+        return {"station_uuid": "S1", "at": "2026-09-15T12:00:00Z", "queue": [e]}
+
+    def test_exact(self):
+        r = self._scenario([self.pub()], None)
+        self.assertEqual([x[1] for x in r], ["pass", "pass"])
+
+    def test_null_only_matches_null(self):
+        r = self._scenario([self.pub(eta="2026-09-15T11:59:00Z")], None)
+        self.assertEqual(r[0][1], "fail")
+        self.assertIn("ожидали null", r[0][2])
+
+    def test_skip_fields(self):
+        r = self._scenario([self.pub(eta="2026-09-15T11:59:00Z", wait_seconds=99)], None,
+                           skip=["eta", "wait_seconds"])
+        self.assertEqual(r[0][1], "pass")
+
+    def test_tolerance_boundary(self):
+        self.assertEqual(self._scenario([self.pub(free_at="2026-09-15T12:03:22Z")], None)[0][1], "pass")
+        self.assertEqual(self._scenario([self.pub(free_at="2026-09-15T12:03:23Z")], None)[0][1], "fail")
+
+    def test_last_publication_before_checkpoint_only(self):
+        late = dict(self.pub(wait_seconds=500), at="2026-09-15T12:00:05Z")
+        r = self._scenario([self.pub(), late], None)
+        self.assertEqual(r[0][1], "pass")
+        # но T-AT: at позже наибольшего ts входа
+        self.assertEqual(r[1][1], "fail")
+
+    def test_no_publication_fails(self):
+        r = self._scenario([], None)
+        self.assertEqual(r[0][1], "fail")
+
+    def test_queue_length_mismatch(self):
+        p = self.pub()
+        p["queue"].append(dict(p["queue"][0], unit_uuid="T-02"))
+        r = self._scenario([p], None)
+        self.assertIn("длина очереди", r[0][2])
+
+
+if __name__ == "__main__":
+    unittest.main()

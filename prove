@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""prove --task test-task.md --solution <каталог решения> --out <каталог результата>
+
+Прогоняет решение на сценариях generator/scenarios/ и пишет verdict.json.
+
+Скрытая настройка через переменные окружения (для тестов):
+  PROVE_SCENARIOS    каталог сценариев вместо generator/scenarios/
+  PROVE_UNSHARE      команда изоляции сети вместо `unshare` (пусто — без изоляции)
+  PROVE_RUN_TIMEOUT  таймаут одного run, с (по умолчанию 60)
+  PROVE_START_LIMIT  через сколько секунд от старта сценарии больше не запускаются (480)
+  PROVE_JOBS         число одновременных запусков (по умолчанию — число ядер)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from proof.runner import run_scenarios  # noqa: E402
+
+TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сценарии и LLM вместе
+# Новые сценарии не стартуют после этого момента: запущенный последним укладывается
+# в таймаут 60 с, остаётся запас на запись вердикта.
+START_LIMIT_S = 480
+
+
+def log(msg):
+    print(f"[prove] {msg}", file=sys.stderr, flush=True)
+
+
+def build_verdict(checks):
+    bad = any(c["status"] == "fail" for c in checks)
+    return {"verdict": "reject" if bad else "accept", "checks": checks}
+
+
+def main(argv=None):
+    t_start = time.monotonic()
+    ap = argparse.ArgumentParser(prog="prove")
+    ap.add_argument("--task", required=True)
+    ap.add_argument("--solution", required=True)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args(argv)
+
+    solution = os.path.abspath(args.solution)
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    scenarios = os.environ.get("PROVE_SCENARIOS") or os.path.join(HERE, "generator", "scenarios")
+    unshare = os.environ["PROVE_UNSHARE"] if "PROVE_UNSHARE" in os.environ else "unshare"
+    limit = float(os.environ.get("PROVE_START_LIMIT", START_LIMIT_S))
+    jobs = int(os.environ["PROVE_JOBS"]) if os.environ.get("PROVE_JOBS") else None
+    timeout = float(os.environ.get("PROVE_RUN_TIMEOUT", 60))
+    timeout = int(timeout) if timeout == int(timeout) else timeout
+
+    def stage_scenarios():
+        return run_scenarios(solution, os.path.abspath(scenarios), out,
+                             start_deadline=t_start + limit, timeout=timeout,
+                             jobs=jobs, unshare_cmd=unshare, log=log)
+
+    # Этапы идут одновременно, общий бюджет — TOTAL_BUDGET_S. Сюда же позже
+    # встанет вызов LLM (статические проверки и углы): он стартует рядом со сценариями.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(stage_scenarios)
+        checks = fut.result()
+
+    verdict = build_verdict(checks)
+    tmp = os.path.join(out, "verdict.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(verdict, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, os.path.join(out, "verdict.json"))
+    log(f"{verdict['verdict']} за {time.monotonic() - t_start:.1f} с")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

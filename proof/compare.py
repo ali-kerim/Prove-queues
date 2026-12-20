@@ -1,0 +1,249 @@
+"""Сравнение выхода решения с expected.json — строго по разделу
+«Как сравнивает prove» в generator/FORMAT.md. Только стандартная библиотека."""
+
+import json
+from datetime import datetime, timezone
+
+EPS = 1e-6  # запас на сравнение «не позже» (доли секунды при разборе времени)
+
+TIME_FIELDS = {"at", "eta", "service_start", "free_at"}
+NUM_FIELDS = {"wait_seconds", "gain_seconds"}
+
+
+class BadTime(ValueError):
+    pass
+
+
+def parse_time(value):
+    """Момент времени как число секунд epoch.
+
+    Любая запись ISO 8601: `Z`, `+00:00`, `+03:00`, доли секунды; время без
+    пояса — UTC (A-ISO-FORM). Не строка или не ISO — BadTime.
+    """
+    if not isinstance(value, str):
+        raise BadTime(f"время не строка: {value!r}")
+    text = value.strip()
+    if text[-1:] in ("z", "Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        raise BadTime(f"не ISO 8601: {value!r}") from None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def read_jsonl(path):
+    """(записи, ошибки). Нет файла — пусто (A-EMPTY-FILE). Пустые строки пропускаются."""
+    records, errors = [], []
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return records, errors
+    except (OSError, UnicodeDecodeError) as e:
+        return records, [f"файл {path} не читается: {e}"]
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            errors.append(f"строка {n} не JSON: {line[:80]!r}")
+            continue
+        if not isinstance(obj, dict):
+            errors.append(f"строка {n} не объект JSON: {line[:80]!r}")
+            continue
+        records.append(obj)
+    return records, errors
+
+
+def _show(v):
+    return json.dumps(v, ensure_ascii=False)
+
+
+def values_diff(field, exp, got, tol):
+    """None, если значения совпали, иначе описание расхождения.
+
+    null совпадает только с null; отсутствующее поле — то же, что null."""
+    if exp is None or got is None:
+        if exp is None and got is None:
+            return None
+        return f"{field}: ожидали {_show(exp)}, получили {_show(got)}"
+    if field in TIME_FIELDS:
+        try:
+            e = parse_time(exp)
+        except BadTime:
+            return f"{field}: ожидаемое время {_show(exp)} не разобрать (ошибка сценария)"
+        try:
+            g = parse_time(got)
+        except BadTime as err:
+            return f"{field}: ожидали {_show(exp)}, получили {_show(got)} ({err})"
+        if abs(e - g) <= tol + EPS:
+            return None
+        return f"{field}: ожидали {_show(exp)}, получили {_show(got)} (разница {abs(e - g):.2f} с > допуск {tol} с)"
+    if field in NUM_FIELDS:
+        ok = (isinstance(got, (int, float)) and not isinstance(got, bool)
+              and abs(float(exp) - float(got)) <= tol + EPS)
+        if ok:
+            return None
+        return f"{field}: ожидали {_show(exp)} (допуск {tol} с), получили {_show(got)}"
+    if exp == got and type(exp) is type(got):
+        return None
+    return f"{field}: ожидали {_show(exp)}, получили {_show(got)}"
+
+
+def _dict_diff(fields, exp, got, tol, skip=()):
+    diffs = []
+    for f in fields:
+        if f in skip:
+            continue
+        d = values_diff(f, exp.get(f), got.get(f), tol)
+        if d:
+            diffs.append(d)
+    return diffs
+
+
+def _at_ok(rec, limit):
+    """at записи разобрана и не позже limit."""
+    try:
+        return parse_time(rec.get("at")) <= limit + EPS
+    except BadTime:
+        return False
+
+
+def _upto(records, checkpoint):
+    return [r for r in records if _at_ok(r, checkpoint)]
+
+
+def check_queue(spec, queue_pubs):
+    """(status, detail) проверки kind=queue."""
+    tol = spec.get("tolerance_s", 0)
+    cp = parse_time(spec["checkpoint"])
+    st = spec["station_uuid"]
+    mine = [r for r in queue_pubs if r.get("station_uuid") == st]
+    cand = _upto(mine, cp)
+    if not cand:
+        return "fail", (f"нет публикации queue.v1 станции {st} с at не позже {spec['checkpoint']}"
+                        f" (всего публикаций станции: {len(mine)})")
+    last = cand[-1]
+    exp = spec["expect"]
+    diffs = []
+    pub_fields = spec.get("compare", {}).get("publication", [])
+    diffs += _dict_diff(pub_fields, exp, last, tol)
+    eq, gq = exp.get("queue", []), last.get("queue")
+    if not isinstance(gq, list):
+        diffs.append(f"queue: ожидали список из {len(eq)} записей, получили {_show(gq)}")
+    elif len(eq) != len(gq):
+        diffs.append(f"длина очереди: ожидали {len(eq)} "
+                     f"({', '.join(str(e.get('unit_uuid')) for e in eq)}), получили {len(gq)} "
+                     f"({', '.join(str(g.get('unit_uuid')) if isinstance(g, dict) else '?' for g in gq)})")
+    else:
+        fields = spec.get("compare", {}).get("entry", [])
+        for i, (e, g) in enumerate(zip(eq, gq)):
+            if not isinstance(g, dict):
+                diffs.append(f"queue[{i}]: ожидали объект, получили {_show(g)}")
+                continue
+            for d in _dict_diff(fields, e, g, tol, skip=e.get("skip", ())):
+                diffs.append(f"queue[{i}] ({e.get('unit_uuid')}) {d}")
+    if diffs:
+        return "fail", (f"очередь {st} на {spec['checkpoint']}: " + "; ".join(diffs))
+    return "pass", f"очередь {st} на {spec['checkpoint']} совпала ({len(eq)} записей, допуск {tol} с)"
+
+
+def check_decisions(spec, decision_pubs):
+    tol = spec.get("tolerance_s", 0)
+    cp = parse_time(spec["checkpoint"])
+    want = spec.get("expect", [])
+    uid = spec.get("unit_uuid", "*")
+    got_all = _upto(decision_pubs, cp)
+    if uid != "*":
+        got_all = [r for r in got_all if r.get("unit_uuid") == uid]
+    units = []
+    for r in want + got_all:
+        u = r.get("unit_uuid")
+        if u not in units:
+            units.append(u)
+    diffs = []
+    for u in units:
+        e_list = [r for r in want if r.get("unit_uuid") == u]
+        g_list = [r for r in got_all if r.get("unit_uuid") == u]
+        if len(e_list) != len(g_list):
+            diffs.append(f"{u}: ожидали {len(e_list)} публикаций decision.v1, получили {len(g_list)}"
+                         + (f" ({_show(g_list)})" if g_list else ""))
+            continue
+        for i, (e, g) in enumerate(zip(e_list, g_list)):
+            fields = spec.get("compare") or [k for k in e if k != "unit_uuid"]
+            for d in _dict_diff(fields, e, g, tol):
+                diffs.append(f"{u}[{i}] {d}")
+    if diffs:
+        return "fail", f"decision.v1 до {spec['checkpoint']}: " + "; ".join(diffs)
+    return "pass", f"decision.v1 до {spec['checkpoint']} совпали ({len(want)} публикаций)"
+
+
+def max_input_ts(telemetry_path):
+    """Наибольший числовой ts во входе; None, если нет ни одного."""
+    best = None
+    try:
+        with open(telemetry_path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            ts = json.loads(line).get("ts")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            best = ts if best is None else max(best, ts)
+    return best
+
+
+def check_at_within_input(scenario, max_ts, queue_pubs, decision_pubs, read_errors):
+    """T-AT:<сценарий>:at-within-input — общая проверка каждого сценария."""
+    cid = f"T-AT:{scenario}:at-within-input"
+    if read_errors:
+        return cid, "fail", "выход не разобран: " + "; ".join(read_errors[:5])
+    if max_ts is None:
+        return cid, "pass", "во входе нет сообщений с ts: проверять нечего"
+    bad = []
+    for topic, pubs in (("queue.v1", queue_pubs), ("decision.v1", decision_pubs)):
+        for n, r in enumerate(pubs, 1):
+            try:
+                at = parse_time(r.get("at"))
+            except BadTime as e:
+                bad.append(f"{topic} #{n}: at: {e}")
+                continue
+            if at > max_ts + EPS:
+                bad.append(f"{topic} #{n}: at {r.get('at')} позже наибольшего ts входа "
+                           f"({datetime.fromtimestamp(max_ts, timezone.utc).isoformat()})")
+    if bad:
+        return cid, "fail", "at публикации не может быть позже наибольшего ts входа: " + "; ".join(bad[:5]) + (
+            f" (и ещё {len(bad) - 5})" if len(bad) > 5 else "")
+    return cid, "pass", "at всех публикаций не позже наибольшего ts входа"
+
+
+def compare_scenario(expected, telemetry_path, workdir):
+    """Список проверок [(id, status, detail)] по выходу в workdir."""
+    scenario = expected["scenario"]
+    queue_pubs, e1 = read_jsonl(f"{workdir}/queue.v1.jsonl")
+    decision_pubs, e2 = read_jsonl(f"{workdir}/decision.v1.jsonl")
+    errors = [f"queue.v1.jsonl: {e}" for e in e1] + [f"decision.v1.jsonl: {e}" for e in e2]
+    out = []
+    for spec in expected["checks"]:
+        try:
+            if errors:
+                status, detail = "fail", "выход не разобран: " + "; ".join(errors[:3])
+            elif spec["kind"] == "queue":
+                status, detail = check_queue(spec, queue_pubs)
+            elif spec["kind"] == "decisions":
+                status, detail = check_decisions(spec, decision_pubs)
+            else:
+                raise ValueError(f"неизвестный kind {spec['kind']!r}")
+        except (KeyError, ValueError) as e:  # ошибка сценария, не решения
+            raise RuntimeError(f"сценарий {scenario}, проверка {spec.get('id')}: {e}") from e
+        out.append((spec["id"], status, detail))
+    out.append(check_at_within_input(scenario, max_input_ts(telemetry_path),
+                                     queue_pubs, decision_pubs, errors))
+    return out
