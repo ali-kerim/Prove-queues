@@ -32,7 +32,7 @@ sys.path.insert(0, HERE)
 
 from proof.llm import prepare_llm, run_llm  # noqa: E402
 from proof.runner import run_scenarios  # noqa: E402
-from proof.summary import build_summary, has_evidence, _reason  # noqa: E402
+from proof.summary import build_summary, has_evidence, reason  # noqa: E402
 
 TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сценарии и LLM вместе
 # Новые сценарии не стартуют после этого момента: запущенный последним укладывается
@@ -134,7 +134,7 @@ def main(argv=None):
 
     if not has_evidence(checks):
         # Ни одной реальной проверки (сбой обоих этапов, пустой набор): принимать нечего.
-        whys = sorted({_reason(c["why"]) for c in checks if c.get("why")})
+        whys = sorted({reason(c["why"]) for c in checks if c.get("why")})
         checks.append({"id": "PROVE-COMPLETE:no-evidence", "status": "fail",
                        "detail": "не выполнено ни одной проверки" + (": " + ", ".join(whys) if whys else "")})
     verdict = build_verdict(checks)

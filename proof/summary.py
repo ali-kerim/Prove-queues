@@ -28,7 +28,7 @@ def has_evidence(checks):
     return any(is_evidence(c) for c in checks)
 
 
-def _reason(code):
+def reason(code):
     return WHY_TEXT.get(code, code)
 
 
@@ -47,11 +47,11 @@ def build_summary(checks, verdict, elapsed):
     skipped = {n: w for n, w in skipped.items() if w}
     lines.append(f"Сценарии: проверено {len(scen) - len(skipped)}, не проверено {len(skipped)}.")
     for n, whys in sorted(skipped.items()):
-        lines.append(f"  - {n}: " + ", ".join(_reason(w) for w in whys))
+        lines.append(f"  - {n}: " + ", ".join(reason(w) for w in whys))
     stage = [c for c in checks if c.get("why") and c.get("scenario") is None
              and not c.get("llm")]
     for c in stage:
-        lines.append(f"  - весь этап сценариев: {_reason(c['why'])}: {c['detail']}")
+        lines.append(f"  - весь этап сценариев: {reason(c['why'])}: {c['detail']}")
 
     llm = [c for c in checks if c.get("llm")]
     llm_skipped = [c for c in llm if c.get("why")]
@@ -59,7 +59,7 @@ def build_summary(checks, verdict, elapsed):
         lines.append(f"Проверки LLM (статические и углы): проверено "
                      f"{len(llm) - len(llm_skipped)}, не проверено {len(llm_skipped)}.")
         for c in llm_skipped:
-            lines.append(f"  - {c['id']}: {_reason(c['why'])}")
+            lines.append(f"  - {c['id']}: {reason(c['why'])}")
     else:
         lines.append("Проверки LLM: нет.")
 
