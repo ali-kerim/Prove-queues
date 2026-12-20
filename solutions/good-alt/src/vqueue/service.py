@@ -35,9 +35,8 @@ def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
             idle += 1
         else:
             idle = 0
-            if m.error() is not None:
-                continue   # служебная запись/ошибка: offset не трогаем
-            if m.value() is not None:
+            # запись с ошибкой пропускаем, её offset (может быть None) не трогаем
+            if m.error() is None and m.value() is not None:
                 last = m.value()
         if _position(consumer, tp) >= hi:
             break
