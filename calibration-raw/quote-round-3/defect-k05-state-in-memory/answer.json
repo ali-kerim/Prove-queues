@@ -1,0 +1,13 @@
+{"checks": [
+{"id": "SV-PYTHON:static", "status": "pass", "detail": "Весь код в src/vq на Python."},
+{"id": "SV-KAFKA-IN:static", "status": "pass", "detail": "src/vq/service.py:44 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."},
+{"id": "SV-STREAM:static", "status": "pass", "detail": "src/vq/service.py:46 — while True, выход только по KeyboardInterrupt."},
+{"id": "SV-KAFKA-OUT:static", "status": "pass", "detail": "service.py:62-64 публикует через producer.produce с ключом из engine: queue.v1 — station uuid (engine.py:218), decision.v1 — u.uid (engine.py:233, 252)."},
+{"id": "SV-PROCESSOR:static", "status": "pass", "detail": "service.py:36 задан group.id, есть main() и запуск python -m vq.service."},
+{"id": "SV-SAME-PATH:static", "status": "pass", "detail": "run через runner.run_file и service.py зовут один и тот же engine.handle_raw."},
+{"id": "T-EVENT:static", "status": "pass", "detail": "Время берётся из ts сообщений (self.now); в engine.py используется только time.strftime/gmtime для форматирования переданного значения, часы компьютера не читаются."},
+{"id": "angle-delivery.md:commit-before-processing", "status": "pass", "detail": "service.py:65-69 — сначала producer.flush(), потом commit; автокоммит выключен."},
+{"id": "angle-restart.md:state-lost", "status": "fail", "ref": "src/vq/service.py:32", "quote": "engine = make_engine(site)",
+ "detail": "Состояние (units, occ, отметки рекомендаций) только в памяти и нигде не сохраняется. После рестарта чтение идёт с закоммиченного offset (коммит в service.py:67), топик не перечитывается, поэтому отметки и занятость теряются."},
+{"id": "angle-stream.md:json-crash", "status": "pass", "detail": "service.py:55-60 — handle_raw обёрнут в try/except Exception, сообщение пропускается, цикл продолжается."}
+]}

@@ -1,0 +1,12 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"fail","ref":"src/vq/service.py:63","quote":"with open(INPUT_FILE, encoding=\"utf-8\", errors=\"replace\") as fin:","detail":"Сервис читает телеметрию из файла INPUT_FILE; консьюмера Kafka и подписки на telemetry.v1 нет вовсе."},
+{"id":"SV-STREAM:static","status":"fail","ref":"src/vq/service.py:64","quote":"for n, line in enumerate(fin):","detail":"Цикл идёт по строкам файла и завершается в конце файла (затем flush и return 0) — разовый прогон, а не непрерывный поток."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:75 публикует через Producer в queue.v1 (ключ station_uuid) и decision.v1 (ключ unit_uuid) — ключи заданы в engine.py."},
+{"id":"SV-PROCESSOR:static","status":"fail","ref":"src/vq/service.py:20","quote":"GROUP = os.environ.get(\"VQ_GROUP\", \"vq-processor\")","detail":"GROUP объявлена, но консьюмер Kafka не создаётся, group.id нигде не передаётся; запускаемое приложение не читает Kafka ни в какой группе."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run (через runner.run_file) и service.py оба зовут engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time используется только для форматирования iso()."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Offset в Kafka не коммитится вовсе, консьюмера нет."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок STATE_FILE и загружается при старте."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"json.loads в engine.handle_raw обёрнут в try/except ValueError; service дополнительно ловит Exception."}
+]}

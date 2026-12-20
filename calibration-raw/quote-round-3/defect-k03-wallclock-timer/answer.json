@@ -1,0 +1,12 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:81 — consumer.subscribe([IN_TOPIC]) с telemetry.v1 по умолчанию."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:85 — бесконечный while True, остановка только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"Публикация через producer.produce; queue.v1 с ключом station id, decision.v1 с ключом u.uid (engine.py:218, 233)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:66 задан group.id, есть main() и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"runner.py:155 и service.py:104 оба зовут engine.handle_raw."},
+{"id":"T-EVENT:static","status":"fail","ref":"src/vq/service.py:90","quote":"engine.now = int(time.time())","detail":"При затишье потока «сейчас» берётся из часов компьютера и затем попадает в поле at и в расчёт очередей queue.v1 через _publish_queues, а также остаётся в engine.now."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"consumer.commit выполняется после обработки и producer.flush (service.py:116-123)."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок-файл и загружается при старте (service.py:55-59)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"json.loads в try/except (engine.py:79-82), плюс внешний try/except Exception в цикле (service.py:103-108)."}
+]}

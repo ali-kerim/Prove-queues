@@ -146,7 +146,9 @@ def _quote_of(entry):
 def ref_exists(entry, solution, roots):
     """Подтверждается ли fail: ссылка указывает на файл решения (src/ или run), а поле `quote`
     (дословный фрагмент строки кода) найдено в этом файле. Номер строки в итоге вычисляется
-    по фрагменту, а не берётся у модели: ближайшая к названной строка, где он есть. Ссылка
+    по фрагменту, а не берётся у модели: ближайшая к названной строка, где он есть. Неверный
+    (даже выходящий за файл) номер строки у модели не мешает: настоящий дефект с неточным
+    номером нельзя терять, а подтверждает fail именно фрагмент. Ссылка
     без фрагмента не принимается: пустая существующая строка не доказывает нарушения.
     Возвращает (True, "файл:строка") или (False, причина)."""
     ref = entry.get("ref")
@@ -171,8 +173,6 @@ def ref_exists(entry, solution, roots):
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-    if not 1 <= parsed[1] <= len(lines):
-        return False, f"в {rel} нет строки {parsed[1]} (всего {len(lines)})"
     hits = [n for n, line in enumerate(lines, 1) if quote in _norm(line)]
     code_hits = [n for n in hits if not _norm(lines[n - 1]).startswith("#")]  # комментарий — не код
     if not hits:

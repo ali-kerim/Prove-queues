@@ -169,8 +169,7 @@ class Static(StaticBase):
     Q_HANDLE = "def handle(state, msg):"  # src/service.py:5
 
     def test_fail_with_missing_line_is_downgraded(self):
-        for ref in ("src/service.py:9999", "src/nofile.py:1", "src/service.py:0", None,
-                    "../outside.py:1", "README.md:1"):
+        for ref in ("src/nofile.py:1", None, "../outside.py:1", "README.md:1"):
             with self.subTest(ref=ref):
                 bad = {"id": "T-EVENT:static", "status": "fail", "detail": "выдумка", "quote": self.Q_HANDLE}
                 if ref:
@@ -247,6 +246,36 @@ class Static(StaticBase):
                 self.assertEqual([c["id"] for c in got if c.get("why") == "llm-ref"], [])
                 self.assertEqual(bool(want), name.startswith("defect-"))
 
+    def test_fail_with_wrong_line_number_but_real_quote_is_kept(self):
+        # так модель ошибалась на настоящем прогоне: номер строки 136 при 119 строках в файле, а фрагмент верный.
+        # Дефект терять нельзя: строка берётся по фрагменту (раньше проверка границ понижала такой fail)
+        for ref in ("src/service.py:9999", "src/service.py:0", "src/service.py:7"):
+            with self.subTest(ref=ref):
+                bad = {"id": "T-EVENT:static", "status": "fail", "ref": ref, "quote": self.Q_HANDLE, "detail": "x"}
+                v = self.llm("static_ok", mode="canned", env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
+                self.assertReject(v, "T-EVENT:static", "src/service.py:5")
+
+    def test_answers_of_rounds_2_and_3_keep_all_defects_offline(self):
+        # на настоящей модели в кругах 2 и 3 старая проверка границ строки понижала верные fail (номер строки модель
+        # называла за концом файла: 136 при 119 строках), и k02/k03 в круге 2 были приняты. Теперь из тех же ответов
+        # собираются fail по каждой копии: потеря настоящего дефекта из-за неверного номера строки невозможна
+        from proof.llm import _entries, assemble, list_checks
+        ids = list_checks(os.path.join(ROOT, "rules"))
+        want = {"defect-k01-json-outside-try": {"angle-stream.md:json-crash"},
+                "defect-k02-commit-before-publish": {"angle-delivery.md:commit-before-processing"},
+                "defect-k03-wallclock-timer": {"T-EVENT:static"},
+                "defect-k04-reads-file": {"SV-KAFKA-IN:static", "SV-STREAM:static", "SV-PROCESSOR:static"},
+                "defect-k05-state-in-memory": {"angle-restart.md:state-lost"}}
+        for rnd in ("quote-round-2", "quote-round-3"):
+            for name, ids_fail in want.items():
+                with self.subTest(round=rnd, solution=name):
+                    with open(os.path.join(ROOT, "calibration-raw", rnd, name, "answer.json"), encoding="utf-8") as f:
+                        entries = _entries(f.read())
+                    sol = os.path.join(ROOT, "solutions", name)
+                    got = assemble(entries, ids, sol, [sol])
+                    self.assertEqual({c["id"] for c in got if c["status"] == "fail"}, ids_fail)
+                    self.assertEqual([c["id"] for c in got if c.get("why") == "llm-ref"], [])
+
     def test_fail_line_is_computed_from_quote(self):
         # модель назвала строку 3 (пустая), но фрагмент есть в строке 5: номер берётся по фрагменту
         bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:3", "quote": self.Q_HANDLE,
@@ -266,7 +295,7 @@ class Static(StaticBase):
                  "quote": 'return state["now"]'}
         v = self.llm("static_ok", mode="canned", env=self.answer(self.passes() + [extra]))
         self.assertReject(v, "SV-NEW:static")
-        extra["ref"] = "src/service.py:777"
+        extra["quote"] = "такого кода в файле нет"  # подтверждает fail фрагмент, а не номер строки
         v = self.llm("static_ok", mode="canned", env=self.answer(self.passes() + [extra]))
         self.assertAccept(v)
         self.assertEqual(self.by_id(v)["SV-NEW:static"]["status"], "pass")
@@ -317,8 +346,8 @@ class Static(StaticBase):
         self.assertAllUnchecked(v, "неполный")
 
     def test_downgraded_fail_is_in_summary(self):
-        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:9999", "detail": "x",
-               "quote": self.Q_HANDLE}
+        bad = {"id": "T-EVENT:static", "status": "fail", "ref": "src/service.py:5", "detail": "x",
+               "quote": "такого кода в файле нет"}
         v = self.llm("static_ok", mode="canned",
                      env=self.answer(self.passes(("T-EVENT:static",)) + [bad]))
         self.assertAccept(v)
