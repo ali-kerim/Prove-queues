@@ -37,6 +37,10 @@ class Restore(unittest.TestCase):
         c = StubConsumer([None, None, Msg(0, b"s")])
         self.assertEqual(last_state_record(c, "tp", 0, 2), b"s")
 
+    def test_error_message_with_none_offset(self):
+        c = StubConsumer([Msg(None, None, err="eof"), Msg(0, b"a"), Msg(None, b"z", err="x")])
+        self.assertEqual(last_state_record(c, "tp", 0, 1), b"a")
+
     def test_nothing(self):
         self.assertIsNone(last_state_record(StubConsumer([]), "tp", 0, 2))
 

@@ -35,9 +35,11 @@ def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
             idle += 1
             continue
         idle = 0
-        if m.error() is None and m.value() is not None:
+        if m.error() is not None:
+            continue   # служебная запись/ошибка: offset не трогаем
+        if m.value() is not None:
             last = m.value()
-        if m.offset() + 1 >= hi:
+        if m.offset() is not None and m.offset() + 1 >= hi:
             break
     return last
 
