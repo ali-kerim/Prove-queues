@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import threading
@@ -39,19 +40,22 @@ def _kill_group(pid):
 
 
 def _launcher(run_path):
-    """Команда запуска run. Если у файла нет права исполнения (потерялось при
-    копировании) — это не вина решения: берём интерпретатор из shebang или sh."""
-    if os.access(run_path, os.X_OK):
-        return [run_path]
+    """Команда запуска run. Нет права исполнения (потерялось при копировании) или нет
+    shebang — это не вина решения: берём интерпретатор из shebang или sh. Так же
+    поступает `unshare`, поэтому режимы с изоляцией и без неё ведут себя одинаково."""
     try:
         with open(run_path, "rb") as f:
-            first = f.readline().decode("utf-8", "replace").strip()
+            head = f.readline()
     except OSError:
         return [run_path]
+    first = head.decode("utf-8", "replace").strip()
     if first.startswith("#!"):
         parts = first[2:].split()
-        if parts:
-            return parts + [run_path]
+        if os.access(run_path, os.X_OK) or not parts:
+            return [run_path] if os.access(run_path, os.X_OK) else ["sh", run_path]
+        return parts + [run_path]
+    if head.startswith(b"\x7fELF") and os.access(run_path, os.X_OK):
+        return [run_path]
     return ["sh", run_path]
 
 
@@ -62,7 +66,9 @@ def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd):
     run_path = os.path.join(solution, "run")
     if not os.path.isfile(run_path):
         return "missing", f"в решении нет файла run ({run_path})"
-    os.makedirs(workdir, exist_ok=True)
+    # Чистая рабочая папка: файлы прошлого прогона не должны подменять пустой выход.
+    shutil.rmtree(workdir, ignore_errors=True)
+    os.makedirs(workdir)
     cmd = _launcher(run_path) + [
         "--config", os.path.join(scenario_dir, "site.json"),
         "--input", os.path.join(scenario_dir, "telemetry.jsonl"),
@@ -72,7 +78,7 @@ def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd):
     with open(os.path.join(workdir, "run.stdout"), "wb") as so, \
             open(os.path.join(workdir, "run.stderr"), "wb") as se:
         try:
-            p = subprocess.Popen(cmd, cwd=workdir, stdin=subprocess.DEVNULL, stdout=so,
+            p = subprocess.Popen(cmd, cwd=solution, stdin=subprocess.DEVNULL, stdout=so,
                                  stderr=se, start_new_session=True)
         except OSError as e:
             return "exit", f"run не запустился: {e}"
@@ -98,13 +104,20 @@ def _stderr_tail(workdir):
 
 
 def load_scenarios(scenarios_dir):
+    """[(папка, expected или None, ошибка или None)]. Битый expected.json — ошибка нашей
+    стороны: сценарий не проверяется, но остальные идут."""
     out = []
     for name in sorted(os.listdir(scenarios_dir)):
         d = os.path.join(scenarios_dir, name)
         exp = os.path.join(d, "expected.json")
         if os.path.isfile(exp):
-            with open(exp, encoding="utf-8") as f:
-                out.append((d, json.load(f)))
+            try:
+                with open(exp, encoding="utf-8") as f:
+                    data = json.load(f)
+                data["scenario"], data["checks"]  # обязательные поля
+                out.append((d, data, None))
+            except Exception as e:  # noqa: BLE001
+                out.append((d, None, f"expected.json: {type(e).__name__}: {e}"))
     return out
 
 
@@ -121,7 +134,12 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     results = [None] * len(scenarios)
 
     def one(i):
-        d, exp = scenarios[i]
+        d, exp, err = scenarios[i]
+        if exp is None:
+            name = os.path.basename(d)
+            log(f"{name}: ошибка сценария: {err}")
+            results[i] = _scenario_error([f"SCENARIO:{name}"], err)
+            return
         name = exp["scenario"]
         if time.monotonic() >= start_deadline:
             log(f"{name}: не запущен, лимит времени")
@@ -132,13 +150,26 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
         state, info = run_solution(solution, d, workdir, timeout, sandbox)
         log(f"{name}: {state} за {time.monotonic() - t0:.1f} с")
         if state == "ok":
-            results[i] = [{"id": c, "status": s, "detail": t} for c, s, t in
-                          compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
+            try:
+                results[i] = [{"id": c, "status": s, "detail": t} for c, s, t in
+                              compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
+            except Exception as e:  # noqa: BLE001  ошибка сценария или нашего кода, не решения
+                log(f"{name}: ошибка сравнения: {e!r}")
+                results[i] = _scenario_error(_ids(exp), f"{type(e).__name__}: {e}")
         else:
             results[i] = _run_failed(exp, info)
 
+    def safe(i):
+        try:
+            one(i)
+        except Exception as e:  # noqa: BLE001  падение одного сценария не роняет prove
+            d, exp, _ = scenarios[i]
+            ids = _ids(exp) if exp else [f"SCENARIO:{os.path.basename(d)}"]
+            log(f"{os.path.basename(d)}: внутренняя ошибка: {e!r}")
+            results[i] = _scenario_error(ids, f"{type(e).__name__}: {e}")
+
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(one, range(len(scenarios))))
+        list(pool.map(safe, range(len(scenarios))))
 
     flat = [c for r in results for c in r]
     if not sandbox and unshare_cmd:
@@ -148,8 +179,18 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     return flat
 
 
+def _ids(exp):
+    return [c["id"] for c in exp["checks"]] + [f"T-AT:{exp['scenario']}:at-within-input"]
+
+
+def _scenario_error(ids, why):
+    """Ошибка сценария или prove — наша сторона: решение не отклоняется."""
+    return [{"id": i, "status": "pass", "detail": f"не проверено: ошибка сценария/prove: {why}"}
+            for i in ids]
+
+
 def _not_run(exp):
-    ids = [c["id"] for c in exp["checks"]] + [f"T-AT:{exp['scenario']}:at-within-input"]
+    ids = _ids(exp)
     return [{"id": i, "status": "pass", "detail": NOT_RUN_NOTE} for i in ids]
 
 

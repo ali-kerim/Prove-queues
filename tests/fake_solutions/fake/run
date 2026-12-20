@@ -60,6 +60,8 @@ for c in exp["checks"]:
         pub["queue"] = [{k: v for k, v in e.items() if k != "skip"} for e in pub["queue"]]
         if mode == "wait0":
             pub["queue"][-1]["wait_seconds"] = 0
+        if mode == "huge":
+            pub["queue"][-1]["wait_seconds"] = 10 ** 400
         if mode == "mixed":
             other = {"station_uuid": "S2", "at": c["expect"]["at"], "queue": []}
             early = dict(pub, at="2026-09-15T11:59:40Z",

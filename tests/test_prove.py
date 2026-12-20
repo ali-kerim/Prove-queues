@@ -52,9 +52,21 @@ class Base(unittest.TestCase):
                 json.dump(exp, f)
         return d
 
-    def prove(self, mode, env=None, cwd=None, scenarios=None, timeout=900):
-        sol = self.solution(mode)
-        out = os.path.join(self.tmp, "out-" + mode)
+    def src_solution(self, shebang=True):
+        """Решение, у которого run вызывает относительный src/main.py (cwd = папка решения)."""
+        d = os.path.join(self.tmp, "sol-src" + ("" if shebang else "-noshebang"))
+        os.makedirs(os.path.join(d, "src"))
+        shutil.copy(os.path.join(FAKE, "run"), os.path.join(d, "src", "main.py"))
+        with open(os.path.join(d, "src", "mode"), "w") as f:
+            f.write("good")
+        with open(os.path.join(d, "run"), "w") as f:
+            f.write(("#!/bin/sh\n" if shebang else "") + 'exec python3 src/main.py "$@"\n')
+        os.chmod(os.path.join(d, "run"), 0o755)
+        return d
+
+    def prove(self, mode, env=None, cwd=None, scenarios=None, timeout=900, sol=None, out=None):
+        sol = sol or self.solution(mode)
+        out = out or os.path.join(self.tmp, "out-" + mode)
         e = dict(os.environ, PROVE_SCENARIOS=scenarios or self.scenarios())
         e.update(env or {})
         t0 = time.monotonic()
@@ -123,6 +135,51 @@ class Scenarios(Base):
         v = self.prove("needs_net")
         self.assertReject(v, "RUN-EXIT:tz-example", "network unreachable")
 
+    def test_huge_number_in_output_rejected_not_traceback(self):
+        v = self.prove("huge")
+        self.assertReject(v, "wait_seconds", "ожидали 40")
+        self.assertNotIn("Traceback", json.dumps(v))
+
+    def test_broken_scenario_does_not_reject_and_verdict_written(self):
+        s = self.scenarios()
+        os.makedirs(os.path.join(s, "aaa-broken"))
+        with open(os.path.join(s, "aaa-broken", "expected.json"), "w") as f:
+            f.write("{ not json")
+        v = self.prove("good", scenarios=s)
+        self.assertAccept(v)
+        broken = [c for c in v["checks"] if c["id"] == "SCENARIO:aaa-broken"]
+        self.assertEqual(len(broken), 1)
+        self.assertEqual(broken[0]["status"], "pass")
+        self.assertIn("не проверено: ошибка сценария/prove", broken[0]["detail"])
+
+    def test_scenario_with_bad_check_is_ours_not_solutions(self):
+        s = self.scenarios()
+        p = os.path.join(s, "tz-example", "expected.json")
+        with open(p) as f:
+            exp = json.load(f)
+        del exp["checks"][0]["checkpoint"]
+        with open(p, "w") as f:
+            json.dump(exp, f)
+        v = self.prove("good", scenarios=s)
+        self.assertAccept(v)
+        self.assertTrue([c for c in v["checks"] if "ошибка сценария/prove" in c["detail"]])
+
+    def test_run_uses_solution_dir_as_cwd(self):
+        self.assertAccept(self.prove("good", sol=self.src_solution()))
+
+    def test_run_without_shebang_with_and_without_unshare(self):
+        sol = self.src_solution(shebang=False)
+        for env in ({}, {"PROVE_UNSHARE": ""}):
+            with self.subTest(env=env):
+                v = self.prove("good", sol=sol, env=env,
+                               out=os.path.join(self.tmp, "o" + str(len(env))))
+                self.assertAccept(v)
+
+    def test_rerun_into_same_out_does_not_reuse_old_files(self):
+        out = os.path.join(self.tmp, "same-out")
+        self.assertReject(self.prove("extra_rec", out=out), "T-AT")
+        self.assertAccept(self.prove("nodecision", out=out))
+
     def test_tries_network_but_correct_accepted(self):
         self.assertAccept(self.prove("tries_net_ok"))
 
@@ -182,7 +239,7 @@ class Scenarios(Base):
 
     @unittest.skipUnless(LONG, "долгий: PROVE_LONG_TESTS=1")
     def test_long_hang_50(self):
-        v = self.prove("hang", scenarios=self.scenarios(50))
+        v = self.prove("hang", scenarios=self.scenarios(50), env={"PROVE_JOBS": "4"})
         self.assertReject(v, "не завершился за 60 с")
         self.assertLess(self.elapsed, 600)
         self.assertTrue([c for c in v["checks"] if "не хватило времени" in c["detail"]])
@@ -203,6 +260,24 @@ class Executable(unittest.TestCase):
 
 
 class Compare(unittest.TestCase):
+    def test_line_separators_in_json_strings(self):
+        from proof.compare import read_jsonl, max_input_ts
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "x.jsonl")
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write(json.dumps({"reason": "a\u2028b\x85c\x1cd", "ts": 5}, ensure_ascii=False) + "\r\n"
+                    + json.dumps({"ts": 7}) + "\n")
+        recs, errs = read_jsonl(p)
+        self.assertEqual(errs, [])
+        self.assertEqual(len(recs), 2)
+        self.assertEqual(max_input_ts(p), 7)
+
+    def test_huge_numbers_are_mismatch_not_exception(self):
+        from proof.compare import values_diff
+        self.assertIn("получили", values_diff("wait_seconds", 40, 10 ** 400, 2))
+        self.assertIsNotNone(values_diff("at", "2026-09-15T12:00:00Z", "9999-12-31T23:59:59-23:00", 2))
+
     def test_parse_time_forms(self):
         base = parse_time("2026-09-15T12:00:00Z")
         for s in ("2026-09-15T12:00:00+00:00", "2026-09-15T12:00:00", "2026-09-15T12:00:00.000Z",

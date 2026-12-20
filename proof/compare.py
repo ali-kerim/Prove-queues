@@ -27,19 +27,26 @@ def parse_time(value):
         text = text[:-1] + "+00:00"
     try:
         dt = datetime.fromisoformat(text)
-    except ValueError:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except (ValueError, OverflowError):
         raise BadTime(f"не ISO 8601: {value!r}") from None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.timestamp()
+
+
+def _read_lines(path):
+    """Строки только по \n (завершающий \r срезается). splitlines() режет ещё и по
+    U+2028, \x85 и др.: корректная JSON-строка с таким символом внутри значения
+    превратилась бы в две «не JSON»."""
+    with open(path, encoding="utf-8", newline="\n") as f:
+        return [ln[:-1] if ln.endswith("\r") else ln for ln in f.read().split("\n")]
 
 
 def read_jsonl(path):
     """(записи, ошибки). Нет файла — пусто (A-EMPTY-FILE). Пустые строки пропускаются."""
     records, errors = [], []
     try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+        lines = _read_lines(path)
     except FileNotFoundError:
         return records, errors
     except (OSError, UnicodeDecodeError) as e:
@@ -84,8 +91,11 @@ def values_diff(field, exp, got, tol):
             return None
         return f"{field}: ожидали {_show(exp)}, получили {_show(got)} (разница {abs(e - g):.2f} с > допуск {tol} с)"
     if field in NUM_FIELDS:
-        ok = (isinstance(got, (int, float)) and not isinstance(got, bool)
-              and abs(float(exp) - float(got)) <= tol + EPS)
+        try:
+            ok = (isinstance(got, (int, float)) and not isinstance(got, bool)
+                  and abs(float(exp) - float(got)) <= tol + EPS)
+        except (OverflowError, ValueError, TypeError):  # напр. 10**400 в выходе решения
+            ok = False
         if ok:
             return None
         return f"{field}: ожидали {_show(exp)} (допуск {tol} с), получили {_show(got)}"
@@ -185,10 +195,13 @@ def check_decisions(spec, decision_pubs):
 def max_input_ts(telemetry_path):
     """Наибольший числовой ts во входе; None, если нет ни одного."""
     best = None
+    # Берём все строки входа, а не только «учтённые»: игнорируемое сообщение (DD-IGNORE)
+    # имеет ts не больше последнего учтённого ts той же машины, поэтому максимум по всем
+    # строкам совпадает с максимумом по учтённым (неизвестные машины и невалидные строки
+    # валидатор сценария запрещает).
     try:
-        with open(telemetry_path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError:
+        lines = _read_lines(telemetry_path)
+    except (OSError, UnicodeDecodeError):
         return None
     for line in lines:
         try:

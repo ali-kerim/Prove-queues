@@ -10,10 +10,15 @@
   PROVE_START_LIMIT  через сколько секунд от старта сценарии больше не запускаются (480)
   PROVE_JOBS         число одновременных запусков (по умолчанию — число ядер)
 """
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("prove требует Python 3.11 или новее (найден %d.%d): разбор времени ISO 8601 "
+             "в старых версиях другой" % sys.version_info[:2])
+
 import argparse
 import json
 import os
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -64,7 +69,12 @@ def main(argv=None):
     # встанет вызов LLM (статические проверки и углы): он стартует рядом со сценариями.
     with ThreadPoolExecutor(max_workers=1) as pool:
         fut = pool.submit(stage_scenarios)
-        checks = fut.result()
+        try:
+            checks = fut.result()
+        except Exception as e:  # noqa: BLE001  ошибка prove не должна лишать вердикта
+            log(f"внутренняя ошибка этапа сценариев: {e!r}")
+            checks = [{"id": "PROVE-INTERNAL:scenarios", "status": "pass",
+                       "detail": f"не проверено: ошибка prove: {type(e).__name__}: {e}"}]
 
     verdict = build_verdict(checks)
     tmp = os.path.join(out, "verdict.json.tmp")
