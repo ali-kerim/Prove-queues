@@ -1,0 +1,109 @@
+{
+  "format": 1,
+  "scenario": "q-stale-fresh-edge",
+  "title": "Позиция старше «сейчас» ровно на 30 с — ещё свежая, на 31 с — исключена",
+  "source": "rules/spec.md: Q-STALE, K-FRESH (исключается, если старше «сейчас» больше чем на 30 с), A-THRESHOLD (разность целых ts — ровно на пороге), A-WAITER-ETA",
+  "site": "base",
+  "checks": [
+    {
+      "id": "Q-STALE:q-stale-fresh-edge:age-30",
+      "rules": [
+        "Q-STALE",
+        "Q-MEMBERS",
+        "OC-WAIT",
+        "Q-START",
+        "Q-FREE",
+        "A-WAITER-ETA",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 32,
+      "checkpoint": "2026-09-15T12:00:30Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:30Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:00:00Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 230,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-01 занимает S1 в T0 и шлёт по сообщению в секунду; T-02 — одно сообщение в T0, в радиусе занятой станции, ждёт (OC-WAIT).",
+        "«Сейчас» — T0 + 30 с: позиция T-02 старше «сейчас» ровно на 30 с, а исключается та, что старше больше чем на 30 с (Q-STALE, K-FRESH) — T-02 ещё в очереди: начинает в T0 + 230 с, освобождает в T0 + 460 с. eta и wait_seconds ждущей не проверяются (A-WAITER-ETA)."
+      ]
+    },
+    {
+      "id": "Q-STALE:q-stale-fresh-edge:age-31",
+      "rules": [
+        "Q-STALE",
+        "Q-MEMBERS",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 33,
+      "checkpoint": "2026-09-15T12:00:31Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:31Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Сообщение T-01 в T0 + 31 с двигает «сейчас»: позиция T-02 старше его на 31 с — больше 30 с, T-02 исключается из очереди до свежей позиции (Q-STALE).",
+        "В очереди остаётся одна T-01, занявшая станцию: eta = null, service_start = T0, free_at = T0 + 230 с (Q-OCCUPANT); занявшую станцию машину устаревание не касается (Q-STALE-OCC), но T-01 и так свежая."
+      ]
+    }
+  ]
+}

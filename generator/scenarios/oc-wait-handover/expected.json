@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "scenario": "oc-wait-handover",
+  "title": "Занявшая станцию машина уезжает раньше 230 с: ждущая в радиусе занимает станцию со своего следующего сообщения",
+  "source": "rules/spec.md: OC-FREE-EXIT, OC-OCCUPY, OC-WAIT, A-WHO-OCCUPIES (ждущая машина одна, её сообщение позже освобождения на 1 с)",
+  "site": "base",
+  "checks": [
+    {
+      "id": "OC-WAIT:oc-wait-handover:waiting",
+      "rules": [
+        "OC-WAIT",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-START",
+        "Q-FREE",
+        "A-WAITER-ETA",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 120,
+      "checkpoint": "2026-09-15T12:01:04Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:01:04Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:00:10Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 220,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-01 занимает S1 в T0; T-02 с T0 + 10 с стоит в радиусе и ждёт (OC-WAIT).",
+        "T-02 должна начать в T0 + 230 с (после T-01) и закончить в T0 + 460 с (Q-START, Q-FREE); eta и wait_seconds ждущей не проверяются (A-WAITER-ETA)."
+      ]
+    },
+    {
+      "id": "OC-FREE-EXIT:oc-wait-handover:handover",
+      "rules": [
+        "OC-FREE-EXIT",
+        "OC-OCCUPY",
+        "ST-UNLOAD",
+        "Q-OCCUPANT",
+        "Q-ETA-UNLOAD",
+        "Q-ORDER",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 123,
+      "checkpoint": "2026-09-15T12:01:06Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 3.99,
+      "tolerance_why": "2 с + 0,2 % × 993.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (9935 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:01:06Z",
+        "queue": [
+          {
+            "unit_uuid": "T-02",
+            "eta": null,
+            "service_start": "2026-09-15T12:01:06Z",
+            "free_at": "2026-09-15T12:04:56Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:17:39Z",
+            "service_start": "2026-09-15T12:17:39Z",
+            "free_at": "2026-09-15T12:21:29Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 вышла из радиуса S1 в T0 + 65 с (в 55 м) — станция свободна (OC-FREE-EXIT), T-01 «к разгрузке» (ST-UNLOAD).",
+        "Следующее сообщение T-02 в T0 + 66 с: на станции, станция свободна — T-02 занимает её в T0 + 66 с (OC-OCCUPY): первая в очереди, eta = null, service_start = T0 + 66 с, free_at = T0 + 296 с (Q-OCCUPANT).",
+        "T-01 «к разгрузке» в 4935 м от точки разгрузки: приезд = T0 + 66 + (4935 + 5000) / 10 = T0 + 1059,5 с, позже освобождения станции: начало = приезд, ожидания нет (Q-ETA-UNLOAD, Q-START)."
+      ]
+    }
+  ]
+}

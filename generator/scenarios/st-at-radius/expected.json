@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "scenario": "st-at-radius",
+  "title": "Стоит в 58 м от станции — ещё не «на станции»; внутри радиуса, но с ходом 5 км/ч — тоже; остановилась в 42 м — занимает",
+  "source": "rules/spec.md: ST-AT (скорость < 1 км/ч и расстояние < 50 м), K-RADIUS, ST-DIST",
+  "site": "base",
+  "checks": [
+    {
+      "id": "ST-AT:st-at-radius:outside-radius",
+      "rules": [
+        "ST-AT",
+        "ST-DIST",
+        "ST-TO",
+        "Q-ETA-TO",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 120,
+      "checkpoint": "2026-09-15T12:01:59Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.01,
+      "tolerance_why": "2 с + 0,2 % × 5.83 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (58.3 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:01:59Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:02:05Z",
+            "service_start": "2026-09-15T12:02:05Z",
+            "free_at": "2026-09-15T12:05:55Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 подъезжает к S1 и останавливается (скорость 0) в 58,33 м от станции — вне радиуса 50 м (ST-AT требует расстояния меньше 50 м, K-RADIUS): состояние «к станции», станцию не занимает.",
+        "Приезд = 58,33 / 10 ≈ 5,8 с от последнего сообщения (Q-ETA-TO, ST-DIST: расстояние по прямой); станция свободна: service_start = eta, wait_seconds 0, free_at = +230 с."
+      ]
+    },
+    {
+      "id": "ST-AT:st-at-radius:inside-moving",
+      "rules": [
+        "ST-AT",
+        "ST-DIST",
+        "ST-TO",
+        "Q-ETA-TO",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 121,
+      "checkpoint": "2026-09-15T12:02:00Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.01,
+      "tolerance_why": "2 с + 0,2 % × 4.17 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (41.7 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:02:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:02:04Z",
+            "service_start": "2026-09-15T12:02:04Z",
+            "free_at": "2026-09-15T12:05:54Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Следующее сообщение — в 41,67 м от станции (внутри радиуса), но скорость 5 км/ч: не меньше 1 км/ч — не «на станции» (ST-AT нужны оба условия).",
+        "Состояние «к станции»: приезд = 41,67 / 10 ≈ 4,2 с от последнего сообщения (Q-ETA-TO); станция свободна, ожидания нет."
+      ]
+    },
+    {
+      "id": "OC-OCCUPY:st-at-radius:stopped-inside",
+      "rules": [
+        "ST-AT",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 122,
+      "checkpoint": "2026-09-15T12:02:01Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:02:01Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:02:01Z",
+            "free_at": "2026-09-15T12:05:51Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Та же точка, скорость 0: меньше 1 км/ч и ближе 50 м — «на станции» (ST-AT). Станция свободна: T-01 занимает её в момент этого сообщения, а не в момент въезда в радиус (OC-OCCUPY).",
+        "Q-OCCUPANT: eta = null, service_start = момент занятия, free_at = +230 с, wait_seconds = 0."
+      ]
+    }
+  ]
+}

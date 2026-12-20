@@ -47,3 +47,7 @@ def tz_example():
 
 
 SCENARIOS = {"tz-example": tz_example}
+
+from .defs_state import SCENARIOS as _STATE_SCENARIOS  # noqa: E402  (сценарии на ST/OC/Q/T/DD/IN/RUN)
+
+SCENARIOS.update(_STATE_SCENARIOS)
