@@ -42,6 +42,7 @@ cat out/good/summary.txt   # код выхода 0 и при accept, и при r
 | `tests/` | тесты `prove` (`python3 -m unittest discover -s tests`, нужен Python 3.11+) |
 | `CALIBRATION.md` | измерение `prove` на 26 решениях |
 | `example-out/` | результат `prove` на одной копии с дефектом |
+| `calibration-raw/` | сырой вывод калибровки для копий `defect-k01…k05` |
 
 ## Работа с ИИ
 

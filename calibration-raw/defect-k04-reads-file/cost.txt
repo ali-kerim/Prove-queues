@@ -1,0 +1,3 @@
+total_cost_usd: 0.08122299999999999
+duration_api_ms: 17343
+wall_seconds: 30

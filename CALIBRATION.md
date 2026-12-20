@@ -61,19 +61,19 @@
 
 - `angle-stream.md:json-crash`: src/vq/service.py:91: raw = json.loads(msg.value()) стоит в цикле консьюмера вне try/except (try начинается на строке 92), поэтому не-JSON сообщение роняет цикл, а после рестарта offset не продвинут и сервис падает снова.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k01-json-outside-try/`](calibration-raw/defect-k01-json-outside-try/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k02-commit-before-publish` (ожидается service.py:86)
 
 - `angle-delivery.md:commit-before-processing`: src/vq/service.py:86: consumer.commit синхронно фиксирует offset последнего сообщения пачки сразу после consume, до обработки и публикации.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k02-commit-before-publish/`](calibration-raw/defect-k02-commit-before-publish/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k03-wallclock-timer` (ожидается service.py:90)
 
 - `T-EVENT:static`: src/vq/service.py:90: При тишине потока engine.now = int(time.time()), затем _publish_queues() (service.py:91) пишет поле at очередей через iso(self.now) — время берётся из часов компьютера и попадает в queue.v1.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k03-wallclock-timer/`](calibration-raw/defect-k03-wallclock-timer/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k04-reads-file` (ожидается service.py:63)
 
@@ -81,13 +81,13 @@
 - `SV-STREAM:static`: src/vq/service.py:64: Главный цикл — перебор строк файла; по концу файла сервис завершается (разовый прогон).
 - `SV-PROCESSOR:static`: src/vq/service.py:20: GROUP объявлен, но консьюмера Kafka нет, group.id нигде не используется: обработка идёт без консьюмер-группы.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k04-reads-file/`](calibration-raw/defect-k04-reads-file/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 ### `defect-k05-state-in-memory` (ожидается service.py:44)
 
 - `angle-restart.md:state-lost`: src/vq/service.py:32: Состояние Engine только в памяти (snapshot/restore нигде не вызываются), а консьюмер после commit (service.py:67) продолжает с закоммиченного offset и не перечитывает топик, поэтому после рестарта отметки рекомендаций и занятость станций теряются.
 
-Сырой вывод: `verdict.json` и `llm.stdout` прогона (хранятся у автора, в репозиторий не входят).
+Сырой вывод: [`calibration-raw/defect-k05-state-in-memory/`](calibration-raw/defect-k05-state-in-memory/) (`verdict.json`, `summary.txt`, `answer.json`, `cost.txt`).
 
 
 ## Углы: вклад
@@ -99,6 +99,8 @@
 `good` и `good-alt`: по три прогона, везде `accept` и 113 из 113 проверок (26 сценариев, общие проверки и 10 проверок LLM), `SV-KAFKA-OUT` ни разу не дал ложный `fail`, «не проверено» нет ни в одном из 56 прогонов. Нестабильных вердиктов нет.
 
 ## Исчерпание бюджета LLM
+
+*Проверка выполнялась в первой калибровке, в повторной не повторялась (код распознавания бюджета не менялся).*
 
 На `--max-budget-usd 0.02` настоящий `claude -p` выходит с кодом 1 и строкой `Exceeded USD budget` в stdout (с `--output-format json` — `subtype: error_max_budget_usd`), а не с кодом 3. До исправления причина записывалась как обычный сбой LLM; теперь `prove` распознаёт бюджет по этим маркерам (коммит «исчерпание бюджета LLM распознаётся и при коде выхода 1»). Проверено повторным настоящим прогоном: все 10 проверок LLM — «не проверено: кончился бюджет LLM», вердикт `accept` с предупреждением в сводке.
 

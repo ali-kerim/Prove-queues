@@ -1,0 +1,12 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:79 — consumer подписан на telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"src/vq/service.py:82 — бесконечный while True, выход по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:104-106 публикует в Kafka; engine отдаёт queue.v1 с ключом sid станции (engine.py:218) и decision.v1 с ключом u.uid (engine.py:233)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:62-65 задан group.id, есть точка входа python -m vq.service (main)."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file зовёт engine.handle_raw, как и service.py:95."},
+{"id":"T-EVENT:static","status":"pass","detail":"engine.py:22 time.gmtime(t) только форматирует время события; часы компьютера не читаются."},
+{"id":"angle-delivery.md:commit-before-processing","status":"fail","ref":"src/vq/service.py:86","detail":"consumer.commit синхронно фиксирует offset последнего сообщения пачки сразу после consume, до обработки и публикации."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние снимается в файл (service.py:36-42) и загружается при старте (строки 53-57); старт с offsets снимка или с начала."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"service.py:94-99 — handle_raw в try/except Exception, битое сообщение пропускается, цикл продолжается."}
+]}

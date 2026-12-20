@@ -1,0 +1,12 @@
+{"checks": [
+{"id": "SV-PYTHON:static", "status": "pass", "detail": "Весь код в src/vq/*.py на Python."},
+{"id": "SV-KAFKA-IN:static", "status": "pass", "detail": "src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."},
+{"id": "SV-STREAM:static", "status": "pass", "detail": "src/vq/service.py:82 — while True, выход только по KeyboardInterrupt."},
+{"id": "SV-KAFKA-OUT:static", "status": "pass", "detail": "service.py:104 публикует через producer.produce; engine.py:218 ключ sid для queue.v1, engine.py:233/252 ключ u.uid для decision.v1."},
+{"id": "SV-PROCESSOR:static", "status": "pass", "detail": "service.py:64 задан group.id, есть main() и запуск python -m vq.service."},
+{"id": "SV-SAME-PATH:static", "status": "pass", "detail": "run вызывает run_file -> engine.handle_raw (parse_message + handle); сервис зовёт parse_message + engine.handle (service.py:93-94) — тот же расчёт."},
+{"id": "T-EVENT:static", "status": "pass", "detail": "Время берётся из ts сообщений; time.strftime/gmtime в engine.py:22 форматирует переданное t, а не текущие часы."},
+{"id": "angle-delivery.md:commit-before-processing", "status": "pass", "detail": "service.py:106-113 — flush публикаций, затем синхронный commit; автокоммит выключен."},
+{"id": "angle-restart.md:state-lost", "status": "pass", "detail": "Состояние сохраняется в снимок (service.py:36-42, загрузка на 53-57) и при отсутствии снимка чтение идёт с начала топика (строка 76)."},
+{"id": "angle-stream.md:json-crash", "status": "fail", "ref": "src/vq/service.py:91", "detail": "raw = json.loads(msg.value()) стоит в цикле консьюмера вне try/except (try начинается на строке 92), поэтому не-JSON сообщение роняет цикл, а после рестарта offset не продвинут и сервис падает снова."}
+]}
