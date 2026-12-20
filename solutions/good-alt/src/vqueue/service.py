@@ -20,23 +20,42 @@ SNAPSHOT_EVERY = 200            # сообщений между снимками
 log = logging.getLogger("vqueue")
 
 
+def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
+    """Читает changelog с начала до high watermark и возвращает последнюю запись с данными.
+
+    Последний офсет топика при транзакциях обычно занят маркером фиксации, поэтому
+    читать только `hi - 1` нельзя: маркеры consumer не отдаёт, а `hi - 1` может быть пуст.
+    """
+    consumer.assign([tp])
+    last = None
+    idle = 0
+    while idle < max_idle_polls:
+        m = consumer.poll(1.0)
+        if m is None:
+            idle += 1
+            continue
+        idle = 0
+        if m.error() is None and m.value() is not None:
+            last = m.value()
+        if m.offset() + 1 >= hi:
+            break
+    return last
+
+
 def _restore(engine, bootstrap):
     from confluent_kafka import Consumer, TopicPartition
     c = Consumer({"bootstrap.servers": bootstrap, "group.id": GROUP + "-restore",
                   "enable.auto.commit": False, "isolation.level": "read_committed"})
     try:
-        lo, hi = c.get_watermark_offsets(TopicPartition(STATE_TOPIC, 0), timeout=10)
+        tp = TopicPartition(STATE_TOPIC, 0, 0)
+        lo, hi = c.get_watermark_offsets(tp, timeout=10)
         if hi <= lo:
             return
-        c.assign([TopicPartition(STATE_TOPIC, 0, hi - 1)])
-        while True:
-            m = c.poll(5.0)
-            if m is None:
-                return
-            if m.error() is None:
-                engine.restore(json.loads(m.value()))
-                log.info("состояние восстановлено, now=%s", engine.fleet.now)
-                return
+        tp.offset = lo
+        raw = last_state_record(c, tp, lo, hi)
+        if raw is not None:
+            engine.restore(json.loads(raw))
+            log.info("состояние восстановлено, now=%s", engine.fleet.now)
     finally:
         c.close()
 
