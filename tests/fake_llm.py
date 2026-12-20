@@ -7,6 +7,7 @@
   exit3    ничего не пишет, код выхода 3
   garbage  пишет мусор
   nofile   ничего не пишет, код 0
+  canned3  как canned, но код выхода 3 (бюджет кончился после записи ответа)
   hang     спит, пока её не убьют
   noop     ничего не пишет, код 0 (как nofile)
   partial  пишет оборванный JSON: одна запись целая, вторая обрезана
@@ -56,7 +57,7 @@ if mode == "hang":
 text = None
 if mode == "grep":
     text = grep()
-elif mode == "canned":
+elif mode in ("canned", "canned3"):
     text = open(os.environ["FAKE_LLM_ANSWER"], encoding="utf-8").read()
 elif mode == "garbage":
     text = "это не JSON {{{"
@@ -75,4 +76,4 @@ elif fmt == "stream-json":
     print(json.dumps({"type": "result", "result": "готово"}))
 else:
     print("готово")
-sys.exit(3 if mode == "exit3" else 0)
+sys.exit(3 if mode in ("exit3", "canned3") else 0)

@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from proof.llm import run_llm  # noqa: E402
+from proof.llm import prepare_llm, run_llm  # noqa: E402
 from proof.runner import run_scenarios  # noqa: E402
 from proof.summary import build_summary  # noqa: E402
 
@@ -85,10 +85,13 @@ def main(argv=None):
     rules = os.environ.get("PROVE_RULES") or os.path.join(HERE, "rules")
     llm_limit = float(os.environ.get("PROVE_LLM_LIMIT", LLM_LIMIT_S))
 
+    # Копия решения для LLM — до запуска этапов: run сценариев меняет папку решения.
+    prepared = prepare_llm(solution, out)
+
     def stage_llm():
         left = t_start + llm_limit - time.monotonic()
         checks = run_llm(solution, out, cmd=os.environ.get("PROOF_LLM", ""), rules_dir=rules,
-                         timeout=left, log=log)
+                         timeout=left, log=log, prepared=prepared)
         for c in checks:
             c["llm"] = True
         return checks
