@@ -375,16 +375,64 @@ class Summary(StaticBase):
         self.assertIn("ВНИМАНИЕ: ни одной реальной проверки", text)
         self.assertIn("PROVE-COMPLETE", text)
 
+    def paid(self, mode, cost="0.01", flag=True, fmt="json"):
+        """Окружение вызова как у настоящей claude -p: потолок в команде и стоимость в json-выводе."""
+        cmd = f"{sys.executable} {FAKE_LLM}" + (" --max-budget-usd 1" if flag else "")
+        env = {"PROOF_LLM": cmd, "FAKE_LLM_COST": cost}
+        if fmt:
+            env["FAKE_LLM_FORMAT"] = fmt
+        return env
+
+    def llm_args(self):
+        with open(os.path.join(self.out_dir, "work", "llm-solution", "llm-args.txt")) as f:
+            return f.read().splitlines()
+
     def test_llm_failure_is_retried_once_and_recovers(self):
-        v = self.llm("static_ok", mode="failonce", scenarios=self.empty_scenarios())
+        v = self.llm("static_ok", mode="failonce", scenarios=self.empty_scenarios(), env=self.paid("failonce"))
         self.assertAccept(v)
         self.assertEqual(self.llm_calls(), 2)
         self.assertNotIn("PROVE-COMPLETE", "".join(c["id"] for c in v["checks"]))
 
+    def test_retry_gets_only_the_remaining_budget(self):
+        # первая попытка стоила 0,30 из 1: повтор — с потолком 0,70, сумма не превышает 1 USD
+        self.llm("static_ok", mode="failonce", scenarios=self.empty_scenarios(),
+                 env=self.paid("failonce", cost="0.30"))
+        args = self.llm_args()
+        self.assertEqual(len(args), 2)
+        self.assertIn("--max-budget-usd 1", args[0])
+        self.assertIn("--max-budget-usd 0.7000", args[1])
+
+    def test_retry_keeps_logs_of_both_attempts(self):
+        self.llm("static_ok", mode="failonce", scenarios=self.empty_scenarios(), env=self.paid("failonce"))
+        for d in ("llm", "llm-2"):
+            self.assertTrue(os.path.isfile(os.path.join(self.out_dir, "work", d, "prompt.txt")), d)
+        with open(os.path.join(self.out_dir, "work", "llm", "llm.stdout"), encoding="utf-8") as f:
+            self.assertIn("total_cost_usd", f.read())  # журнал первой попытки не стёрт повтором
+
     def test_llm_failure_retried_once_not_forever(self):
-        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios())
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(), env=self.paid("nofile"))
         self.assertNoEvidence(v)
         self.assertEqual(self.llm_calls(), 2)
+
+    def test_no_retry_when_cost_unknown(self):
+        # стоимость первой попытки не прочиталась (вывод обычным текстом): остаток неизвестен, повтора нет
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(),
+                     env=self.paid("nofile", fmt=None))
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 1)
+
+    def test_no_retry_when_limit_unknown(self):
+        # в команде нет --max-budget-usd: потолок на повтор не передать
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(),
+                     env=self.paid("nofile", flag=False))
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 1)
+
+    def test_no_retry_when_budget_nearly_spent(self):
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(),
+                     env=self.paid("nofile", cost="0.90"))
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 1)
 
     def test_budget_failure_is_not_retried(self):
         v = self.llm("static_ok", mode="budget1", scenarios=self.empty_scenarios())
@@ -392,8 +440,9 @@ class Summary(StaticBase):
         self.assertEqual(self.llm_calls(), 1)
 
     def test_no_retry_when_little_time_left(self):
-        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(),
-                     env={"PROVE_LLM_LIMIT": "200", "PROVE_LLM_RETRY_MIN": "300"})
+        env = self.paid("nofile")
+        env.update({"PROVE_LLM_LIMIT": "200", "PROVE_LLM_RETRY_MIN": "300"})
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(), env=env)
         self.assertNoEvidence(v)
         self.assertEqual(self.llm_calls(), 1)
 

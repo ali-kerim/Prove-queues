@@ -3,6 +3,7 @@
 вне копии; stdout не разбирается."""
 
 import json
+import math
 import os
 import re
 import shutil
@@ -220,8 +221,49 @@ def prepare_llm(solution, out_dir):
         return None, f"{type(e).__name__}: {e}"
 
 
+def attempt_dir(out_dir, attempt=1):
+    """Каталог журнала попытки: первая — work/llm, повтор — work/llm-2. Журнал первой попытки
+    при повторе не стирается (на нём видно, что и сколько она стоила)."""
+    return os.path.join(out_dir, "work", "llm" if attempt == 1 else f"llm-{attempt}")
+
+
+_BUDGET_FLAG = re.compile(r"(--max-budget-usd(?:=|\s+))([0-9]*\.?[0-9]+)")
+
+
+def budget_limit(cmd):
+    """Потолок из `--max-budget-usd N` в команде PROOF_LLM; None, если флага нет."""
+    m = _BUDGET_FLAG.search(cmd or "")
+    return float(m.group(2)) if m else None
+
+
+def with_budget(cmd, usd):
+    """Команда с потолком `usd` вместо прежнего (для повтора на остатке)."""
+    usd = math.floor(max(usd, 0.0) * 10000) / 10000  # вниз: потолок не должен вырасти от округления
+    return _BUDGET_FLAG.sub(lambda m: f"{m.group(1)}{usd:.4f}", cmd, count=1)
+
+
+def spent_usd(base):
+    """Сколько стоил вызов: `total_cost_usd` из llm.stdout (json или stream-json у `claude -p`).
+    None, если стоимость не прочиталась: тогда остаток неизвестен."""
+    try:
+        with open(os.path.join(base, "llm.stdout"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    candidates = [text] + list(reversed(text.splitlines()))
+    for chunk in candidates:
+        try:
+            obj = json.loads(chunk)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("total_cost_usd"), (int, float)) \
+                and not isinstance(obj["total_cost_usd"], bool) and obj["total_cost_usd"] >= 0:
+            return float(obj["total_cost_usd"])
+    return None
+
+
 def run_llm(solution, out_dir, *, cmd, rules_dir, timeout, log=lambda m: None,
-            prepared=None):
+            prepared=None, attempt=1):
     """Один вызов LLM. Возвращает список проверок {"id","status","detail"[,"why"]};
     не бросает исключений: любой сбой — «pass, не проверено» по каждой проверке списка."""
     ids = []
@@ -232,7 +274,7 @@ def run_llm(solution, out_dir, *, cmd, rules_dir, timeout, log=lambda m: None,
         if not cmd or not cmd.strip():
             log("PROOF_LLM не задана: статические проверки пропущены")
             return [_unchecked(i, "PROOF_LLM не задана", WHY_LLM_FAIL) for i in ids]
-        base = os.path.join(out_dir, "work", "llm")
+        base = attempt_dir(out_dir, attempt)
         shutil.rmtree(base, ignore_errors=True)
         os.makedirs(base)
         copy, copy_err = prepared if prepared else prepare_llm(solution, out_dir)

@@ -13,7 +13,8 @@ PROOF_LLM) делает статические проверки и пишет ve
   PROVE_JOBS         число одновременных запусков (по умолчанию — число ядер)
   PROVE_RULES        каталог правил вместо rules/
   PROVE_LLM_LIMIT    через сколько секунд от старта LLM прерывается (540)
-  PROVE_LLM_RETRY_MIN  повтор LLM после сбоя, если до её срока осталось не меньше стольких секунд (120)
+  PROVE_LLM_RETRY_MIN  повтор LLM после сбоя, если до её срока осталось не меньше стольких секунд (120);
+                       повтор — только на остатке денег: нужны --max-budget-usd в PROOF_LLM и прочитанная стоимость
 """
 import sys
 
@@ -30,7 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from proof.llm import prepare_llm, run_llm  # noqa: E402
+from proof.llm import (attempt_dir, budget_limit, prepare_llm, run_llm, spent_usd,  # noqa: E402
+                       with_budget)
 from proof.runner import run_scenarios  # noqa: E402
 from proof.summary import build_summary, has_evidence, reason  # noqa: E402
 
@@ -42,6 +44,9 @@ START_LIMIT_S = 480
 LLM_LIMIT_S = 540
 # Повтор вызова LLM после сбоя — только если до срока LLM осталось не меньше этого.
 LLM_RETRY_MIN_S = 120
+# Повтор LLM — только если после первой попытки остался хотя бы такой бюджет (USD): один вызов стоит
+# около 0,08 USD, меньшего остатка на целый вызов не хватит.
+LLM_RETRY_MIN_USD = 0.15
 
 
 def log(msg):
@@ -92,26 +97,44 @@ def main(argv=None):
     llm_cmd = os.environ.get("PROOF_LLM", "")
     prepared = prepare_llm(solution, out) if llm_cmd.strip() else None
 
-    def llm_once():
+    def llm_once(attempt=1, cmd=llm_cmd):
         left = t_start + llm_limit - time.monotonic()
-        checks = run_llm(solution, out, cmd=llm_cmd, rules_dir=rules,
-                         timeout=left, log=log, prepared=prepared)
+        checks = run_llm(solution, out, cmd=cmd, rules_dir=rules,
+                         timeout=left, log=log, prepared=prepared, attempt=attempt)
         for c in checks:
             c["llm"] = True
         return checks
 
+    def retry_command():
+        """Команда для повтора на остатке бюджета или None. Потолок «до 1 USD на решение» (ТЗ) —
+        сумма двух попыток, а не каждой: нужны известный потолок в команде (--max-budget-usd) и
+        прочитанная стоимость первой попытки. Иначе повтор мог бы потратить ещё столько же."""
+        limit = budget_limit(llm_cmd)
+        spent = spent_usd(attempt_dir(out, 1))
+        if limit is None or spent is None:
+            log("повтор LLM не запущен: потолок (--max-budget-usd) или стоимость первой попытки неизвестны")
+            return None
+        left_usd = limit - spent
+        log(f"LLM: первая попытка {spent:.4f} USD из {limit:g}")
+        if left_usd < LLM_RETRY_MIN_USD:
+            log(f"повтор LLM не запущен: остаток {left_usd:.4f} USD меньше {LLM_RETRY_MIN_USD}")
+            return None
+        return with_budget(llm_cmd, left_usd)
+
     def stage_llm():
         checks = llm_once()
-        # Сбой без единого результата: один повтор на остатке бюджета. Бюджет денег кончился —
+        # Сбой без единого результата: один повтор на остатке времени и бюджета. Бюджет денег кончился —
         # повтор бесполезен и тратит ещё; времени мало — не успеет.
         retry_min = float(os.environ.get("PROVE_LLM_RETRY_MIN", LLM_RETRY_MIN_S))
         if (llm_cmd.strip() and checks and not has_evidence(checks)
                 and not any(c.get("why") == "llm-budget" for c in checks)
                 and t_start + llm_limit - time.monotonic() >= retry_min):
-            log("LLM не дала ни одной проверки: повтор на остатке времени")
-            again = llm_once()
-            if has_evidence(again):
-                checks = again
+            cmd2 = retry_command()
+            if cmd2:
+                log("LLM не дала ни одной проверки: повтор на остатке времени и бюджета")
+                again = llm_once(2, cmd2)
+                if has_evidence(again):
+                    checks = again
         return checks
 
     # Этапы идут одновременно, общий бюджет — TOTAL_BUDGET_S. Сбой этапа — «не проверено»,
