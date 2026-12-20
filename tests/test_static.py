@@ -409,6 +409,39 @@ class Summary(StaticBase):
         with open(os.path.join(self.out_dir, "work", "llm", "llm.stdout"), encoding="utf-8") as f:
             self.assertIn("total_cost_usd", f.read())  # журнал первой попытки не стёрт повтором
 
+    # Структура настоящего вывода `claude -p --output-format json` (прогон 2026-12-21, значения обезличены):
+    # стоимость лежит на верхнем уровне рядом с вложенными словарями usage/modelUsage, где тоже есть числа.
+    REAL_CLAUDE_JSON = {
+        "duration_api_ms": 18949, "stop_reason": "end_turn", "session_id": "00000000-0000-0000-0000-000000000000",
+        "total_cost_usd": 0.079632,
+        "usage": {"input_tokens": 10, "cache_creation_input_tokens": 19548, "cache_read_input_tokens": 125820,
+                  "output_tokens": 1816, "output_tokens_details": {"thinking_tokens": 47},
+                  "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0},
+                  "iterations": [{"input_tokens": 2, "output_tokens": 640}]},
+        "modelUsage": {"claude-sonnet": {"inputTokens": 10, "outputTokens": 1816, "costUSD": 0.079632}},
+        "permission_denials": [], "terminal_reason": "completed"}
+
+    def test_cost_is_read_from_real_claude_output_shape(self):
+        from proof.llm import spent_usd
+        base = os.path.join(self.tmp, "real-shape")
+        os.makedirs(base)
+        for text in (json.dumps(self.REAL_CLAUDE_JSON),
+                     json.dumps(self.REAL_CLAUDE_JSON, indent=2),  # многострочный json
+                     json.dumps({"type": "system"}) + "\n" + json.dumps(  # stream-json: итог — последняя строка
+                         dict(self.REAL_CLAUDE_JSON, type="result"))):
+            with open(os.path.join(base, "llm.stdout"), "w", encoding="utf-8") as f:
+                f.write(text)
+            self.assertEqual(spent_usd(base), 0.079632)
+
+    def test_cost_missing_on_timeout_output_means_no_retry_info(self):
+        # оборванный вывод (таймаут, kill): стоимости нет — spent_usd честно возвращает None, повтора не будет
+        from proof.llm import spent_usd
+        base = os.path.join(self.tmp, "cut")
+        os.makedirs(base)
+        with open(os.path.join(base, "llm.stdout"), "w", encoding="utf-8") as f:
+            f.write(json.dumps(self.REAL_CLAUDE_JSON)[:120])
+        self.assertIsNone(spent_usd(base))
+
     def test_llm_failure_retried_once_not_forever(self):
         v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(), env=self.paid("nofile"))
         self.assertNoEvidence(v)
