@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Подставная PROOF_LLM для тестов prove: промпт в stdin, ответ — в файл ANSWER_FILE.
+Режим — переменная FAKE_LLM_MODE:
+  grep     просматривает src/ в текущем каталоге: open( без Kafka -> fail SV-KAFKA-IN,
+           datetime.now( / time.time( -> fail T-EVENT, остальное pass
+  canned   копирует файл из FAKE_LLM_ANSWER
+  exit3    ничего не пишет, код выхода 3
+  garbage  пишет мусор
+  nofile   ничего не пишет, код 0
+  canned3  как canned, но код выхода 3 (бюджет кончился после записи ответа)
+  hang     спит, пока её не убьют
+  noop     ничего не пишет, код 0 (как nofile)
+  partial  пишет оборванный JSON: одна запись целая, вторая обрезана
+Формат stdout — FAKE_LLM_FORMAT: text (по умолчанию), json, stream-json."""
+import json
+import os
+import re
+import shutil
+import sys
+
+prompt = sys.stdin.read()
+answer = re.search(r"^ANSWER_FILE: (.+)$", prompt, re.M).group(1).strip()
+ids = re.findall(r"^- (\S+:static)$", prompt, re.M)
+mode = os.environ.get("FAKE_LLM_MODE", "grep")
+with open("llm-saw-cwd.txt", "w") as f:  # проверка, что работаем в копии решения
+    f.write(os.getcwd())
+
+
+def grep():
+    found = {}
+    kafka = False
+    for root, _, files in os.walk("src"):
+        for name in sorted(files):
+            path = os.path.join(root, name).replace(os.sep, "/")
+            for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                if "Consumer(" in line:
+                    kafka = True
+                if re.search(r"\bopen\(", line):
+                    found.setdefault("SV-KAFKA-IN:static", (path, n, line.strip()))
+                if re.search(r"datetime\.now\(|time\.time\(", line):
+                    found.setdefault("T-EVENT:static", (path, n, line.strip()))
+    if kafka:
+        found.pop("SV-KAFKA-IN:static", None)
+    checks = []
+    for i in ids:
+        if i in found:
+            p, n, t = found[i]
+            checks.append({"id": i, "status": "fail", "ref": f"{p}:{n}", "detail": t})
+        else:
+            checks.append({"id": i, "status": "pass", "detail": "ok"})
+    return json.dumps({"checks": checks}, ensure_ascii=False)
+
+
+if mode == "hang":
+    import time
+    time.sleep(1000)
+text = None
+if mode == "grep":
+    text = grep()
+elif mode in ("canned", "canned3"):
+    text = open(os.environ["FAKE_LLM_ANSWER"], encoding="utf-8").read()
+elif mode == "garbage":
+    text = "это не JSON {{{"
+elif mode == "partial":
+    text = ('{"checks": [{"id": "SV-PYTHON:static", "status": "pass", "detail": "ok"}, '
+            '{"id": "SV-KAFKA-IN:static", "status": "fa')
+if text is not None:
+    with open(answer, "w", encoding="utf-8") as f:
+        f.write(text)
+
+fmt = os.environ.get("FAKE_LLM_FORMAT", "text")
+if fmt == "json":
+    print(json.dumps({"type": "result", "result": "готово", "total_cost_usd": 0.01}))
+elif fmt == "stream-json":
+    print(json.dumps({"type": "system", "subtype": "init"}))
+    print(json.dumps({"type": "result", "result": "готово"}))
+else:
+    print("готово")
+sys.exit(3 if mode in ("exit3", "canned3") else 0)

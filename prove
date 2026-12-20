@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """prove --task test-task.md --solution <каталог решения> --out <каталог результата>
 
-Прогоняет решение на сценариях generator/scenarios/ и пишет verdict.json.
+Прогоняет решение на сценариях generator/scenarios/, одним вызовом LLM (команда из
+PROOF_LLM) делает статические проверки и пишет verdict.json и summary.txt (сколько
+проверено, сколько не проверено и почему).
 
 Скрытая настройка через переменные окружения (для тестов):
   PROVE_SCENARIOS    каталог сценариев вместо generator/scenarios/
@@ -9,6 +11,8 @@
   PROVE_RUN_TIMEOUT  таймаут одного run, с (по умолчанию 60)
   PROVE_START_LIMIT  через сколько секунд от старта сценарии больше не запускаются (480)
   PROVE_JOBS         число одновременных запусков (по умолчанию — число ядер)
+  PROVE_RULES        каталог правил вместо rules/
+  PROVE_LLM_LIMIT    через сколько секунд от старта LLM прерывается (540)
 """
 import sys
 
@@ -25,12 +29,16 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
+from proof.llm import prepare_llm, run_llm  # noqa: E402
 from proof.runner import run_scenarios  # noqa: E402
+from proof.summary import build_summary  # noqa: E402
 
 TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сценарии и LLM вместе
 # Новые сценарии не стартуют после этого момента: запущенный последним укладывается
 # в таймаут 60 с, остаётся запас на запись вердикта.
 START_LIMIT_S = 480
+# LLM прерывается к этому моменту: остаётся запас на сборку вердикта.
+LLM_LIMIT_S = 540
 
 
 def log(msg):
@@ -38,8 +46,17 @@ def log(msg):
 
 
 def build_verdict(checks):
+    """В verdict.json — только id, status, detail; служебные ключи остаются в сводке."""
     bad = any(c["status"] == "fail" for c in checks)
-    return {"verdict": "reject" if bad else "accept", "checks": checks}
+    return {"verdict": "reject" if bad else "accept",
+            "checks": [{k: c[k] for k in ("id", "status", "detail")} for c in checks]}
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def main(argv=None):
@@ -65,22 +82,46 @@ def main(argv=None):
                              start_deadline=t_start + limit, timeout=timeout,
                              jobs=jobs, unshare_cmd=unshare, log=log)
 
-    # Этапы идут одновременно, общий бюджет — TOTAL_BUDGET_S. Сюда же позже
-    # встанет вызов LLM (статические проверки и углы): он стартует рядом со сценариями.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(stage_scenarios)
+    rules = os.environ.get("PROVE_RULES") or os.path.join(HERE, "rules")
+    llm_limit = float(os.environ.get("PROVE_LLM_LIMIT", LLM_LIMIT_S))
+
+    # Копия решения для LLM — до запуска этапов: run сценариев меняет папку решения.
+    llm_cmd = os.environ.get("PROOF_LLM", "")
+    prepared = prepare_llm(solution, out) if llm_cmd.strip() else None
+
+    def stage_llm():
+        left = t_start + llm_limit - time.monotonic()
+        checks = run_llm(solution, out, cmd=llm_cmd, rules_dir=rules,
+                         timeout=left, log=log, prepared=prepared)
+        for c in checks:
+            c["llm"] = True
+        return checks
+
+    # Этапы идут одновременно, общий бюджет — TOTAL_BUDGET_S. Сбой этапа — «не проверено»,
+    # а не отказ решению: ложное отклонение корректного решения наказывается так же, как пропуск.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_s = pool.submit(stage_scenarios)
+        fut_l = pool.submit(stage_llm)
         try:
-            checks = fut.result()
+            checks = fut_s.result()
         except Exception as e:  # noqa: BLE001  ошибка prove не должна лишать вердикта
             log(f"внутренняя ошибка этапа сценариев: {e!r}")
-            checks = [{"id": "PROVE-INTERNAL:scenarios", "status": "pass",
+            checks = [{"id": "PROVE-INTERNAL:scenarios", "status": "pass", "why": "prove",
                        "detail": f"не проверено: ошибка prove: {type(e).__name__}: {e}"}]
+        try:
+            checks = checks + fut_l.result()
+        except Exception as e:  # noqa: BLE001
+            log(f"внутренняя ошибка этапа LLM: {e!r}")
+            checks.append({"id": "PROVE-INTERNAL:llm", "status": "pass", "why": "prove", "llm": True,
+                           "detail": f"не проверено: ошибка prove: {type(e).__name__}: {e}"})
 
     verdict = build_verdict(checks)
-    tmp = os.path.join(out, "verdict.json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(verdict, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, os.path.join(out, "verdict.json"))
+    write_atomic(os.path.join(out, "verdict.json"),
+                 json.dumps(verdict, ensure_ascii=False, indent=2))
+    summary = build_summary(checks, verdict["verdict"], time.monotonic() - t_start)
+    write_atomic(os.path.join(out, "summary.txt"), summary)
+    for line in summary.splitlines():
+        log(line)
     log(f"{verdict['verdict']} за {time.monotonic() - t_start:.1f} с")
     return 0
 

@@ -14,6 +14,13 @@ from .compare import compare_scenario
 
 NOT_RUN_NOTE = "не проверено: не хватило времени"
 
+# Коды причин «не проверено». Лежат в служебном ключе "why" проверки; в verdict.json
+# не попадают, по ним prove собирает сводку (summary.txt).
+WHY_TIME = "time"
+WHY_SCENARIO = "scenario"
+WHY_SCENARIO_OR_PROVE = "scenario-or-prove"
+WHY_PROVE = "prove"
+
 
 def cpu_count():
     try:
@@ -51,9 +58,9 @@ def _launcher(run_path):
     first = head.decode("utf-8", "replace").strip()
     if first.startswith("#!"):
         parts = first[2:].split()
-        if os.access(run_path, os.X_OK) or not parts:
-            return [run_path] if os.access(run_path, os.X_OK) else ["sh", run_path]
-        return parts + [run_path]
+        if os.access(run_path, os.X_OK):
+            return [run_path]
+        return parts + [run_path] if parts else ["sh", run_path]
     if head.startswith(b"\x7fELF") and os.access(run_path, os.X_OK):
         return [run_path]
     return ["sh", run_path]
@@ -138,7 +145,7 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
         if exp is None:
             name = os.path.basename(d)
             log(f"{name}: ошибка сценария: {err}")
-            results[i] = _scenario_error([f"SCENARIO:{name}"], err)
+            results[i] = _scenario_error([f"SCENARIO:{name}"], err, name, WHY_SCENARIO)
             return
         name = exp["scenario"]
         if time.monotonic() >= start_deadline:
@@ -151,11 +158,12 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
         log(f"{name}: {state} за {time.monotonic() - t0:.1f} с")
         if state == "ok":
             try:
-                results[i] = [{"id": c, "status": s, "detail": t} for c, s, t in
-                              compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
+                results[i] = [{"id": c, "status": s, "detail": t, "scenario": name}
+                              for c, s, t in compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
             except Exception as e:  # noqa: BLE001  ошибка сценария или нашего кода, не решения
                 log(f"{name}: ошибка сравнения: {e!r}")
-                results[i] = _scenario_error(_ids(exp), f"{type(e).__name__}: {e}")
+                results[i] = _scenario_error(_ids(exp), f"{type(e).__name__}: {e}", name,
+                                             WHY_SCENARIO_OR_PROVE)
         else:
             results[i] = _run_failed(exp, info)
 
@@ -166,7 +174,8 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
             d, exp, _ = scenarios[i]
             ids = _ids(exp) if exp else [f"SCENARIO:{os.path.basename(d)}"]
             log(f"{os.path.basename(d)}: внутренняя ошибка: {e!r}")
-            results[i] = _scenario_error(ids, f"{type(e).__name__}: {e}")
+            name = exp["scenario"] if exp else os.path.basename(d)
+            results[i] = _scenario_error(ids, f"{type(e).__name__}: {e}", name, WHY_PROVE)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(safe, range(len(scenarios))))
@@ -183,21 +192,23 @@ def _ids(exp):
     return [c["id"] for c in exp["checks"]] + [f"T-AT:{exp['scenario']}:at-within-input"]
 
 
-def _scenario_error(ids, why):
+def _scenario_error(ids, text, name, why):
     """Ошибка сценария или prove — наша сторона: решение не отклоняется."""
-    return [{"id": i, "status": "pass", "detail": f"не проверено: ошибка сценария/prove: {why}"}
-            for i in ids]
+    return [{"id": i, "status": "pass", "scenario": name, "why": why,
+             "detail": f"не проверено: ошибка сценария/prove: {text}"} for i in ids]
 
 
 def _not_run(exp):
     ids = _ids(exp)
-    return [{"id": i, "status": "pass", "detail": NOT_RUN_NOTE} for i in ids]
+    return [{"id": i, "status": "pass", "detail": NOT_RUN_NOTE, "scenario": exp["scenario"],
+             "why": WHY_TIME} for i in ids]
 
 
 def _run_failed(exp, info):
     name = exp["scenario"]
     rid = f"RUN-EXIT:{name}"
-    out = [{"id": rid, "status": "fail", "detail": info}]
+    out = [{"id": rid, "status": "fail", "detail": info, "scenario": name}]
     ids = [c["id"] for c in exp["checks"]] + [f"T-AT:{name}:at-within-input"]
-    out += [{"id": i, "status": "fail", "detail": f"выход не сравнивался: {info}"} for i in ids]
+    out += [{"id": i, "status": "fail", "scenario": name, "detail": f"выход не сравнивался: {info}"}
+            for i in ids]
     return out
