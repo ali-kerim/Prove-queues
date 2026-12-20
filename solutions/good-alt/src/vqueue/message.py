@@ -4,6 +4,11 @@ import math
 from typing import NamedTuple, Optional
 
 
+# ts вне правдоподобного диапазона (после 2096 года) не обработать: iso()/fromtimestamp
+# упал бы уже ПОСЛЕ изменения состояния. Такое сообщение считаем битым.
+MAX_TS = 4_000_000_000
+
+
 class Fix(NamedTuple):
     unit: str
     ts: int
@@ -25,7 +30,7 @@ def parse_fix(raw, known_units) -> Optional[Fix]:
         if not isinstance(unit, str) or unit not in known_units:
             return None
         ts = _num(d["ts"])
-        if ts != int(ts):
+        if ts != int(ts) or abs(ts) > MAX_TS:
             return None
         lat, lon, speed = _num(d["lat"]), _num(d["lon"]), _num(d["speed_kmh"])
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
