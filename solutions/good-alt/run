@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Обвязка контракта: run --config site.json --input telemetry.jsonl --out DIR
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATH="$HOME/.local/bin:$PATH"
+py="${PYTHON:-$(command -v python3.11 || command -v python3)}"
+PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 exec "$py" -m vqueue.offline "$@"

@@ -1,0 +1,117 @@
+"""Процессор Kafka: telemetry.v1 -> queue.v1 + decision.v1.
+
+Один процессор, одна консьюмер-группа, транзакция «читай-обработай-пиши»: выходы,
+снимок состояния и офсеты входа фиксируются атомарно. Запуск:
+    python -m vqueue.service --config site.json --bootstrap host:9092
+"""
+import argparse
+import json
+import logging
+import os
+
+from .engine import DECISION_TOPIC, QUEUE_TOPIC, Engine
+from .site import load_site
+
+IN_TOPIC = "telemetry.v1"
+STATE_TOPIC = "vq.state.v1"     # compacted, 1 партиция, ключ "engine"
+GROUP = "vq-processor"
+SNAPSHOT_EVERY = 200            # сообщений между снимками
+
+log = logging.getLogger("vqueue")
+
+
+def last_state_record(consumer, tp, lo, hi, max_idle_polls=10):
+    """Читает changelog с начала до high watermark и возвращает последнюю запись с данными.
+
+    Последний офсет топика при транзакциях обычно занят маркером фиксации, поэтому
+    читать только `hi - 1` нельзя: маркеры consumer не отдаёт, а `hi - 1` может быть пуст.
+    """
+    consumer.assign([tp])
+    last = None
+    idle = 0
+    while idle < max_idle_polls:
+        m = consumer.poll(1.0)
+        if m is None:
+            idle += 1
+        else:
+            idle = 0
+            # запись с ошибкой пропускаем, её offset (может быть None) не трогаем
+            if m.error() is None and m.value() is not None:
+                last = m.value()
+        if _position(consumer, tp) >= hi:
+            break
+    return last
+
+
+def _position(consumer, tp):
+    """Позиция консьюмера; -1 если неизвестна (отрицательные служебные значения)."""
+    try:
+        off = consumer.position([tp])[0].offset
+    except Exception:
+        return -1
+    return off if isinstance(off, int) and off >= 0 else -1
+
+
+def _restore(engine, bootstrap):
+    from confluent_kafka import Consumer, TopicPartition
+    c = Consumer({"bootstrap.servers": bootstrap, "group.id": GROUP + "-restore",
+                  "enable.auto.commit": False, "isolation.level": "read_committed"})
+    try:
+        tp = TopicPartition(STATE_TOPIC, 0, 0)
+        lo, hi = c.get_watermark_offsets(tp, timeout=10)
+        if hi <= lo:
+            return
+        tp.offset = lo
+        raw = last_state_record(c, tp, lo, hi)
+        if raw is not None:
+            engine.restore(json.loads(raw))
+            log.info("состояние восстановлено, now=%s", engine.fleet.now)
+    finally:
+        c.close()
+
+
+def main(argv=None):
+    from confluent_kafka import Consumer, Producer
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--bootstrap", default=os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+
+    engine = Engine(load_site(args.config))
+    _restore(engine, args.bootstrap)
+
+    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": GROUP,
+                         "enable.auto.commit": False, "auto.offset.reset": "earliest",
+                         "isolation.level": "read_committed"})
+    producer = Producer({"bootstrap.servers": args.bootstrap, "transactional.id": GROUP + "-tx",
+                         "enable.idempotence": True})
+    producer.init_transactions()
+    consumer.subscribe([IN_TOPIC])
+
+    since_snapshot = 0
+    while True:
+        batch = consumer.consume(num_messages=500, timeout=1.0)
+        batch = [m for m in batch if m.error() is None]
+        if not batch:
+            continue
+        producer.begin_transaction()
+        for m in batch:
+            try:
+                outs = engine.handle(m.value())
+            except Exception:   # одно сообщение не должно ронять сервис после рестарта
+                log.exception("сообщение %s[%s]@%s пропущено", m.topic(), m.partition(), m.offset())
+                outs = []
+            for topic, key, value in outs:
+                producer.produce(topic, key=key, value=json.dumps(value, ensure_ascii=False))
+        since_snapshot += len(batch)
+        if since_snapshot >= SNAPSHOT_EVERY:
+            producer.produce(STATE_TOPIC, key="engine", value=json.dumps(engine.snapshot()))
+            since_snapshot = 0
+        producer.send_offsets_to_transaction(consumer.position(consumer.assignment()),
+                                             consumer.consumer_group_metadata())
+        producer.commit_transaction()
+
+
+if __name__ == "__main__":
+    main()
