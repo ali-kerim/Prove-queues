@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "scenario": "r-stale-telemetry",
+  "title": "Расчёт по опоздавшему сообщению (старше «сейчас» на 40 с): отказ stale_telemetry",
+  "source": "R-STALE: сообщение, вызвавшее расчёт, старше «сейчас» больше чем на 30 с — rejected, stale_telemetry; опоздание 40 с в пределах обещанных ТЗ 60 с",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-STALE:r-stale-telemetry:rejected",
+      "rules": [
+        "R-STALE",
+        "R-TRIGGER",
+        "R-PUBLISH",
+        "T-NOW",
+        "T-AT",
+        "DD-LATE-NEWER"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 225,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "result",
+        "reason"
+      ],
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "rejected",
+          "reason": "stale_telemetry"
+        }
+      ],
+      "why": [
+        "К моменту X (наибольший ts, T-NOW) приходят два опоздавших сообщения T-03: ts X-41 (1508 м от S1, расчёта нет) и ts X-40 (1490 м, первое ближе 1500 м): опоздание 41 и 40 с не больше 60 с, оба новее предыдущих сообщений T-03 и учитываются (DD-LATE-NEWER).",
+        "Расчёт вызвало сообщение с ts X-40, «сейчас» X: оно старше на 40 с, больше 30 с — отказ stale_telemetry (R-STALE). Без этого рекомендация была бы: S1 занята до X+228, S2 свободнее, выигрыш больше 60 с — так что no_gain здесь не применим и порядок проверок не важен (A-STALE-PRIORITY).",
+        "После отказа T-03 больше не шлёт сообщений, заезд не продолжается."
+      ]
+    }
+  ]
+}

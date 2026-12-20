@@ -1,0 +1,125 @@
+{
+  "format": 1,
+  "scenario": "r-wait-last-before-us",
+  "title": "Ожидание у станции считается по последней машине очереди, приезжающей раньше нашей; приезжающая позже не в счёт",
+  "source": "R-WAIT: момент освобождения — free_at последней машины в очереди станции, которая приедет раньше нашей",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-WAIT:r-wait-last-before-us:recommended",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-PUBLISH",
+        "T-AT",
+        "OC-WAIT",
+        "Q-ORDER",
+        "Q-START"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 297,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "result",
+        "from_station",
+        "to_station",
+        "gain_seconds"
+      ],
+      "tolerance_s": 4.89,
+      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (14470 м / 10 м/с)",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "recommended",
+          "from_station": "S1",
+          "to_station": "S2",
+          "gain_seconds": 100
+        }
+      ],
+      "why": [
+        "T-03 (S1) в середине пары S1–S2, приезд к обеим X+149 (1490 м / 10 м/с).",
+        "Очередь S1: T-01 заняла в X-30, free_at X+200; T-02 ждёт в радиусе с X-15, начало X+200, free_at X+430. Обе приезжают раньше T-03; освобождение — free_at последней из них, X+430; ожидание 430 − 149 = 281 с.",
+        "Очередь S2: T-11 заняла в X-130, free_at X+100; T-12 ждёт в радиусе с X-15, начало X+100, free_at X+330. T-13 едет к S2 с юга со скоростью 36 км/ч и к моменту X в 2000 м от S2: приезд X+200, позже T-03 (X+149), поэтому в ожидание T-03 не входит (R-WAIT). Освобождение — free_at T-12, X+330; ожидание 330 − 149 = 181 с.",
+        "S3 занята очередью из семи машин (ожидание 421 с), S4 — из восьми (353 с): хуже S2 при обоих прочтениях.",
+        "Выбирается S2 (181 с), выигрыш 281 − 181 = 100 с не меньше 60: рекомендация S1 → S2. Если бы в ожидание входила и T-13 (start X+330, free_at X+560), ожидание у S2 было бы 411 с, больше, чем у S1 (281 с): ответ был бы no_gain."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-wait-last-before-us:s2-order",
+      "rules": [
+        "R-MOVE",
+        "Q-MEMBERS",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "Q-ETA-TO",
+        "OC-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S2",
+      "after_line": 297,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.4,
+      "tolerance_why": "2 с + 0,2 % × 200 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-13 (2000 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:05:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-11",
+            "eta": null,
+            "service_start": "2026-09-15T12:02:50Z",
+            "free_at": "2026-09-15T12:06:40Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-12",
+            "eta": "2026-09-15T12:04:45Z",
+            "service_start": "2026-09-15T12:06:40Z",
+            "free_at": "2026-09-15T12:10:30Z",
+            "wait_seconds": 115,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          },
+          {
+            "unit_uuid": "T-03",
+            "eta": "2026-09-15T12:07:29Z",
+            "service_start": "2026-09-15T12:10:30Z",
+            "free_at": "2026-09-15T12:14:20Z",
+            "wait_seconds": 181
+          },
+          {
+            "unit_uuid": "T-13",
+            "eta": "2026-09-15T12:08:20Z",
+            "service_start": "2026-09-15T12:14:20Z",
+            "free_at": "2026-09-15T12:18:10Z",
+            "wait_seconds": 360
+          }
+        ]
+      },
+      "why": [
+        "Очередь S2: T-11 (занявшая, free_at X+100), T-12 (ждёт в радиусе, начало X+100, free_at X+330; её eta и ожидание не сравниваются, A-WAITER-ETA), T-03 (порекомендована: приезд X+149, начало X+330, ожидание 181 с, free_at X+560), T-13 (приезд X+200, начало — освобождение T-03, X+560, ожидание 360 с) (Q-ORDER, Q-START, Q-FREE, Q-WAIT)."
+      ]
+    }
+  ]
+}

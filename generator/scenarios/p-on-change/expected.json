@@ -1,0 +1,172 @@
+{
+  "format": 1,
+  "scenario": "p-on-change",
+  "title": "Очередь S1 меняется: сначала сдвигается время приезда, потом приходит машина и встаёт впереди",
+  "source": "P-ON-CHANGE: queue.v1 публикуется, когда изменился состав, порядок или любое время; проверяются контрольные точки (A-PUBLISH-GRAIN)",
+  "site": "base",
+  "checks": [
+    {
+      "id": "P-ON-CHANGE:p-on-change:time-shift-start",
+      "rules": [
+        "P-ON-CHANGE",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 17,
+      "checkpoint": "2026-09-15T12:01:50Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.46,
+      "tolerance_why": "2 с + 0,2 % × 227.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (2275 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:01:50Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:01:40Z",
+            "free_at": "2026-09-15T12:05:30Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:05:38Z",
+            "service_start": "2026-09-15T12:05:38Z",
+            "free_at": "2026-09-15T12:09:28Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 заняла S1 в Y, free_at Y+230. T-02 едет к S1 со скоростью 18 км/ч, но расчёт ведётся по 36 км/ч (ST-SPEED): приезд = ts + расстояние / 10 м/с. В Y+10 она в 2275 м: приезд Y+10+227,5 = Y+237,5 (Q-ETA-TO), позже освобождения Y+230 — ожидания нет (Q-START, Q-WAIT), free_at Y+467,5."
+      ]
+    },
+    {
+      "id": "P-ON-CHANGE:p-on-change:time-shift-later",
+      "rules": [
+        "P-ON-CHANGE",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 77,
+      "checkpoint": "2026-09-15T12:02:20Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.43,
+      "tolerance_why": "2 с + 0,2 % × 212.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (2125 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:02:20Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:01:40Z",
+            "free_at": "2026-09-15T12:05:30Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:05:53Z",
+            "service_start": "2026-09-15T12:05:53Z",
+            "free_at": "2026-09-15T12:09:43Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Состав и порядок прежние, но T-02 медленнее расчётной скорости: в Y+40 она в 2125 м, приезд Y+40+212,5 = Y+252,5 — на 15 с позже, чем в Y+10. Изменилось время приезда и free_at — очередь публикуется заново (P-ON-CHANGE), последняя публикация должна быть с новыми временами."
+      ]
+    },
+    {
+      "id": "P-ON-CHANGE:p-on-change:newcomer-ahead",
+      "rules": [
+        "P-ON-CHANGE",
+        "Q-ETA-TO",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 86,
+      "checkpoint": "2026-09-15T12:02:23Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.42,
+      "tolerance_why": "2 с + 0,2 % × 211 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (2110 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:02:23Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:01:40Z",
+            "free_at": "2026-09-15T12:05:30Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-03",
+            "eta": "2026-09-15T12:05:11Z",
+            "service_start": "2026-09-15T12:05:30Z",
+            "free_at": "2026-09-15T12:09:20Z",
+            "wait_seconds": 19
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:05:54Z",
+            "service_start": "2026-09-15T12:09:20Z",
+            "free_at": "2026-09-15T12:13:10Z",
+            "wait_seconds": 206
+          }
+        ]
+      },
+      "why": [
+        "В Y+41 в потоке появляется T-03 в 1700 м от S1 (10 м/с): приезд Y+41+170 = Y+211, раньше освобождения S1 в Y+230 — она ждёт 19 с, начало Y+230, free_at Y+460. Она встаёт перед T-02 (Q-ORDER): состав и порядок изменились, T-02 теперь начинает обслуживание в Y+460 (приезд Y+254 при 2110 м в Y+43), ожидание 206 с. Решение, не заметившее нового члена или нового порядка, останется на прежней очереди."
+      ]
+    }
+  ]
+}
