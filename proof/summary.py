@@ -39,18 +39,19 @@ def llm_gaps(checks):
 
 
 def merge_llm(first, again):
-    """Первая попытка, в которой пропуски закрыты ответами повтора. Настоящий результат первой
-    попытки (pass с обоснованием или fail) не перезаписывается; fail повтора по id, которого
-    в первой не было, добавляется."""
-    new = {c["id"]: c for c in again if is_evidence(c)}
+    """Первая попытка, в которой пропуски заменены записями повтора. Настоящий результат первой
+    попытки (pass с обоснованием или fail) не перезаписывается. Пропуск, который повтор не закрыл,
+    получает запись повтора: в сводке видна причина последней попытки, а не устаревшая причина первой.
+    fail повтора по id, которого в первой не было, добавляется."""
+    latest = {c["id"]: c for c in again}
     out = []
     for c in first:
-        if c.get("why") in RETRYABLE_WHY and c["id"] in new:
-            out.append(new.pop(c["id"]))
+        if c.get("why") in RETRYABLE_WHY and c["id"] in latest:
+            out.append(latest.pop(c["id"]))
         else:
-            new.pop(c["id"], None)
+            latest.pop(c["id"], None)
             out.append(c)
-    out += [c for c in new.values() if c["status"] == "fail"]
+    out += [c for c in latest.values() if c["status"] == "fail"]
     return out
 
 
