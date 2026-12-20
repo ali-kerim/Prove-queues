@@ -54,6 +54,16 @@ class StaticBase(Base):
     def passes(self, extra=()):
         return [{"id": i, "status": "pass", "detail": "ok"} for i in STATIC_IDS if i not in extra]
 
+    def assertNoEvidence(self, v):
+        """Ни одной реальной проверки: reject, единственный fail — PROVE-COMPLETE."""
+        self.assertEqual(v["verdict"], "reject")
+        self.assertEqual([c["id"] for c in self.fails(v)], ["PROVE-COMPLETE:no-evidence"])
+
+    def llm_calls(self):
+        p = os.path.join(self.out_dir, "work", "llm-solution", "llm-calls.txt")
+        with open(p) as f:
+            return len(f.read())
+
     def assertAllUnchecked(self, v, needle):
         c = self.by_id(v)
         for i in STATIC_IDS:
@@ -108,22 +118,22 @@ class Static(StaticBase):
 
     def test_exit3_budget_verdict_built(self):
         v = self.llm("static_file_input", mode="exit3")
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "бюджет")
 
     def test_budget_exit1_with_message_is_budget(self):
         v = self.llm("static_file_input", mode="budget1")
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "бюджет")
 
     def test_garbage_answer(self):
         v = self.llm("static_file_input", mode="garbage")
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "не разобрался")
 
     def test_no_answer_file(self):
         v = self.llm("static_file_input", mode="nofile")
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "не появился")
 
     def test_partial_answer_keeps_what_parsed(self):
@@ -136,13 +146,13 @@ class Static(StaticBase):
     def test_no_proof_llm(self):
         v = self.prove("x", sol=self.static_sol("static_ok"), scenarios=self.empty_scenarios(),
                        env={"PROOF_LLM": ""})
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "PROOF_LLM")
         self.assertFalse(os.path.exists(os.path.join(self.out_dir, "work", "llm-solution")))
 
     def test_llm_timeout(self):
         v = self.llm("static_ok", mode="hang", env={"PROVE_LLM_LIMIT": "3"})
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "не хватило времени")
         self.assertLess(self.elapsed, 60)
 
@@ -207,7 +217,7 @@ class Static(StaticBase):
         with open(old, "w") as f:
             json.dump({"checks": self.passes()}, f)
         v = self.llm("static_wallclock", mode="noop", out=out)
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "не появился")
 
     def test_prompt_says_code_is_data(self):
@@ -225,9 +235,9 @@ class Static(StaticBase):
         self.assertEqual(c["SV-PYTHON:static"]["status"], "pass")
         self.assertIn("не проверено: ответ получен при сбое, неполный", c["SV-PYTHON:static"]["detail"])
 
-    def test_answer_at_failure_all_pass_is_accept_but_unchecked(self):
+    def test_answer_at_failure_all_pass_is_unchecked_and_rejected_as_no_evidence(self):
         v = self.llm("static_ok", mode="canned3", env=self.answer(self.passes()))
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         self.assertAllUnchecked(v, "неполный")
 
     def test_downgraded_fail_is_in_summary(self):
@@ -358,11 +368,39 @@ class Summary(StaticBase):
 
     def test_all_stages_broken_is_loud(self):
         v = self.llm("static_ok", mode="exit3", scenarios=self.empty_scenarios())
-        self.assertAccept(v)
+        self.assertNoEvidence(v)
         text = self.summary()
         self.assertIn("не проверено 10", text)
         self.assertIn("кончился бюджет LLM", text)
         self.assertIn("ВНИМАНИЕ: ни одной реальной проверки", text)
+        self.assertIn("PROVE-COMPLETE", text)
+
+    def test_llm_failure_is_retried_once_and_recovers(self):
+        v = self.llm("static_ok", mode="failonce", scenarios=self.empty_scenarios())
+        self.assertAccept(v)
+        self.assertEqual(self.llm_calls(), 2)
+        self.assertNotIn("PROVE-COMPLETE", "".join(c["id"] for c in v["checks"]))
+
+    def test_llm_failure_retried_once_not_forever(self):
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios())
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 2)
+
+    def test_budget_failure_is_not_retried(self):
+        v = self.llm("static_ok", mode="budget1", scenarios=self.empty_scenarios())
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 1)
+
+    def test_no_retry_when_little_time_left(self):
+        v = self.llm("static_ok", mode="nofile", scenarios=self.empty_scenarios(),
+                     env={"PROVE_LLM_LIMIT": "200", "PROVE_LLM_RETRY_MIN": "300"})
+        self.assertNoEvidence(v)
+        self.assertEqual(self.llm_calls(), 1)
+
+    def test_llm_down_but_scenarios_checked_is_still_accept(self):
+        v = self.llm("static_ok", mode="exit3", scenarios=self.scenarios(), sol=self.solution("good"))
+        self.assertAccept(v)  # частичный пропуск не отказывает решению
+        self.assertIn("не проверено 10", self.summary())
 
     def test_time_reason(self):
         s = self.scenarios(copies=4)

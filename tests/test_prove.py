@@ -161,7 +161,8 @@ class Scenarios(Base):
         with open(p, "w") as f:
             json.dump(exp, f)
         v = self.prove("good", scenarios=s)
-        self.assertAccept(v)
+        # единственный сценарий негоден — доказательств нет вовсе: reject «не проверено», а не дефект решения
+        self.assertEqual([c["id"] for c in self.fails(v)], ["PROVE-COMPLETE:no-evidence"])
         self.assertTrue([c for c in v["checks"] if "ошибка сценария/prove" in c["detail"]])
 
     def test_run_uses_solution_dir_as_cwd(self):
