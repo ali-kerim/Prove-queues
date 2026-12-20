@@ -123,9 +123,34 @@ def _rel_path(path, roots):
     return rel
 
 
+QUOTE_MIN = 8  # короче — совпадает почти с любой строкой и ничего не доказывает
+_ONE_WORD = re.compile(r"^\w+$")  # `import`, `return`, `consumer`: слово, а не фрагмент кода
+
+
+def _norm(text):
+    return " ".join(str(text).split())
+
+
+def _quote_of(entry):
+    """Фрагмент кода из ответа модели: первая непустая строка поля quote, пробелы сжаты."""
+    q = entry.get("quote")
+    if not isinstance(q, str):
+        return None
+    for line in q.splitlines():
+        line = _norm(line)
+        if line:
+            return line
+    return None
+
+
 def ref_exists(entry, solution, roots):
-    """Подтверждается ли ссылка fail: файл есть среди файлов решения (src/ или run),
-    в нём есть такая строка. Содержимое строки не сравнивается."""
+    """Подтверждается ли fail: ссылка указывает на файл решения (src/ или run), а поле `quote`
+    (дословный фрагмент строки кода) найдено в этом файле. Номер строки в итоге вычисляется
+    по фрагменту, а не берётся у модели: ближайшая к названной строка, где он есть. Неверный
+    (даже выходящий за файл) номер строки у модели не мешает: настоящий дефект с неточным
+    номером нельзя терять, а подтверждает fail именно фрагмент. Ссылка
+    без фрагмента не принимается: пустая существующая строка не доказывает нарушения.
+    Возвращает (True, "файл:строка") или (False, причина)."""
     ref = entry.get("ref")
     parsed = _split_ref(ref) if isinstance(ref, str) else None
     if not parsed:
@@ -139,19 +164,29 @@ def ref_exists(entry, solution, roots):
     full = os.path.join(solution, rel)
     if not os.path.isfile(full):
         return False, f"файла {rel} нет"
+    quote = _quote_of(entry)
+    if quote is None or len(quote) < QUOTE_MIN or _ONE_WORD.match(quote):
+        return False, (f"у fail нет фрагмента кода quote (не короче {QUOTE_MIN} знаков и не одно слово: "
+                       "нужна строка или выражение из кода)")
     with open(full, "rb") as f:
-        lines = f.read().count(b"\n")
-        f.seek(0)
-        data = f.read()
-    n = lines + (1 if data and not data.endswith(b"\n") else 0)
-    if not 1 <= parsed[1] <= n:
-        return False, f"в {rel} нет строки {parsed[1]} (всего {n})"
-    return True, f"{rel}:{parsed[1]}"
+        text = f.read().decode("utf-8", "replace")
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    hits = [n for n, line in enumerate(lines, 1) if quote in _norm(line)]
+    code_hits = [n for n in hits if not _norm(lines[n - 1]).startswith("#")]  # комментарий — не код
+    if not hits:
+        return False, f"фрагмент {quote[:60]!r} не найден в {rel}"
+    if not code_hits:
+        return False, f"фрагмент {quote[:60]!r} есть в {rel} только в комментариях, а не в коде"
+    hits = code_hits
+    line = min(hits, key=lambda n: (abs(n - parsed[1]), n))
+    return True, f"{rel}:{line}"
 
 
 def assemble(entries, ids, solution, roots):
     """Проверки из ответа модели. Каждый id списка получает запись; fail с
-    неподтверждённой ссылкой понижается до pass с пометкой."""
+    неподтверждённой ссылкой или без фрагмента кода понижается до pass с пометкой."""
     by_id = {}
     for e in entries:
         by_id.setdefault(e["id"].strip(), []).append(e)

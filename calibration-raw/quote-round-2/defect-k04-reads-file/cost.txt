@@ -1,0 +1,2 @@
+total_cost_usd: 0.0840983
+duration_api_ms: 19698
