@@ -1,0 +1,3 @@
+# prove и run запускаются на Linux через bash: переводы строк только LF,
+# иначе скрипт из Windows падает с ошибкой "bad interpreter: /bin/bash^M".
+* text=auto eol=lf
