@@ -9,8 +9,9 @@ SCENARIOS_DIR = Path(__file__).resolve().parent.parent / "scenarios"
 
 
 def render(scenario):
-    """Файлы, которые строит генератор. expected.json пишется вручную (или расчётом #4) и не трогается."""
-    return {"site.json": site_bytes(), "telemetry.jsonl": scenario.telemetry_bytes()}
+    """Файлы, которые строит генератор: площадка, вход и expected.json (описание сценария + эталонный расчёт)."""
+    return {"site.json": site_bytes(), "telemetry.jsonl": scenario.telemetry_bytes(),
+            "expected.json": scenario.expected_bytes()}
 
 
 def regenerate(root=SCENARIOS_DIR, check=False):
