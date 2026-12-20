@@ -375,7 +375,7 @@ def check_no_overlap(scenario, queue_pubs, read_errors, telemetry_path=None):
             if begin is None or free is None or new_start is None:
                 continue
             exits = [x for x in outside.get((prev.get("unit_uuid"), sid), []) if x > begin]
-            free_by = min(free, *exits)  # exits: сообщения вне радиуса после занятия; берём ближайшее к free
+            free_by = min([free, *exits])  # exits: сообщения вне радиуса после занятия; берём ближайшее к free
             if new_start < free_by - tol:
                 bad.append(f"queue.v1 #{n} ({sid} на {pub.get('at')}): {head.get('unit_uuid')} начинает "
                            f"{head.get('service_start')}, а {prev.get('unit_uuid')} освободила станцию только в "

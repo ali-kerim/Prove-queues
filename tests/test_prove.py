@@ -394,6 +394,31 @@ class Compare(unittest.TestCase):
         self.assertEqual(r[1], "fail")
         self.assertIn("T-01 освободила станцию только в 2026-09-15T12:01:05Z", r[2])
 
+    def test_handover_when_previous_never_left_radius_does_not_crash(self):
+        # T-01 освободила станцию по таймеру (free_at 12:03:50) и вне радиуса не появлялась:
+        # наблюдаемого выхода нет, граница — её free_at (раньше min() от одного числа падал с TypeError)
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "site.json"), "w") as f:
+            json.dump({"stations": [{"station_uuid": "S1", "lat": 49.1737661, "lon": 142.6601}]}, f)
+        t0 = 1789473600
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            for ts in (t0, t0 + 30, t0 + 200):
+                f.write(json.dumps({"unit_uuid": "T-01", "ts": ts, "lat": 49.1736312, "lon": 142.6601,
+                                    "speed_kmh": 0}) + "\n")
+
+        def pub(at, head, start):
+            return {"station_uuid": "S1", "at": at, "queue": [
+                {"unit_uuid": head, "eta": None if head == "T-01" else "2026-09-15T12:00:10Z",
+                 "service_start": start, "free_at": "2026-09-15T12:03:50Z" if head == "T-01"
+                 else "2026-09-15T12:07:40Z", "wait_seconds": 0}]}
+        for start, want in (("2026-09-15T12:03:50Z", "pass"), ("2026-09-15T12:00:10Z", "fail")):
+            with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+                f.write(json.dumps(pub("2026-09-15T12:00:00Z", "T-01", "2026-09-15T12:00:00Z")) + "\n")
+                f.write(json.dumps(pub("2026-09-15T12:03:55Z", "T-02", start)) + "\n")
+            r = compare_scenario({"scenario": "s", "checks": []}, os.path.join(d, "t.jsonl"), d)
+            self.assertEqual([x for x in r if x[0] == "Q-START:s:no-overlap"][0][1], want)
+
     def test_handover_at_exit_or_next_second_passes(self):
         self.assertEqual(self._handover("2026-09-15T12:01:05Z")[1], "pass")
         self.assertEqual(self._handover("2026-09-15T12:01:06Z")[1], "pass")  # второе прочтение момента передачи
