@@ -182,7 +182,7 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
 
     flat = [c for r in results for c in r]
     if not sandbox and unshare_cmd:
-        flat.append({"id": "RUN-EXIT:sandbox", "status": "pass",
+        flat.append({"id": "RUN-EXIT:sandbox", "status": "pass", "warning": True,
                      "detail": "предупреждение: unshare -rn недоступен (нет user namespaces), "
                                "сценарии запущены без изоляции сети; решение за это не отклоняется"})
     return flat

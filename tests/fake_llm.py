@@ -14,6 +14,7 @@
   budget1  пишет в stdout «Exceeded USD budget», код выхода 1 (как настоящая claude -p)
   hang     спит, пока её не убьют
   noop     ничего не пишет, код 0 (как nofile)
+  failonce первый вызов в этой копии падает (код 1), следующий работает как grep
   partial  пишет оборванный JSON: одна запись целая, вторая обрезана
 Формат stdout — FAKE_LLM_FORMAT: text (по умолчанию), json, stream-json."""
 import json
@@ -28,6 +29,12 @@ ids = re.findall(r"^- (\S+:static|angle-\S+)$", prompt, re.M)
 mode = os.environ.get("FAKE_LLM_MODE", "grep")
 with open("llm-saw-cwd.txt", "w") as f:  # проверка, что работаем в копии решения
     f.write(os.getcwd())
+with open("llm-calls.txt", "a") as f:  # сколько раз prove вызвал LLM
+    f.write("x")
+if mode == "failonce":
+    if open("llm-calls.txt").read() == "x":
+        sys.exit(1)
+    mode = "grep"
 
 
 def grep():

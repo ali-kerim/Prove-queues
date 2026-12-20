@@ -1,6 +1,7 @@
 """Сводка запуска: сколько проверено, сколько «не проверено» и почему. Нужна, чтобы
-сбой всего этапа не прошёл незамеченным: вердикт при этом `accept` (ложное отклонение
-корректного решения хуже), но сводка и stderr это показывают."""
+сбой всего этапа не прошёл незамеченным. Частичный пропуск не отказывает решению
+(ложное отклонение корректного решения хуже), но сводка и stderr его показывают;
+если не выполнено вообще ничего, prove отклоняет решение (PROVE-COMPLETE)."""
 
 WHY_TEXT = {
     "time": "не хватило времени",
@@ -13,6 +14,18 @@ WHY_TEXT = {
     "llm-partial": "ответ получен при сбое LLM, неполный",
     "llm-fail": "сбой LLM или ответ не разобрался",
 }
+
+
+def is_evidence(c):
+    """Реальная проверка: fail, либо pass без пометки «не проверено» и не предупреждение.
+    Сам отказ за неполноту (PROVE-COMPLETE) доказательством не считается."""
+    if c["id"].startswith("PROVE-COMPLETE"):
+        return False
+    return c["status"] == "fail" or not (c.get("why") or c.get("warning"))
+
+
+def has_evidence(checks):
+    return any(is_evidence(c) for c in checks)
 
 
 def _reason(code):
@@ -51,9 +64,9 @@ def build_summary(checks, verdict, elapsed):
         lines.append("Проверки LLM: нет.")
 
     unchecked = len(skipped) + len(llm_skipped) + len(stage)
-    real = len(checks) - sum(1 for c in checks if c.get("why"))
-    if real == 0:
-        lines.append("ВНИМАНИЕ: ни одной реальной проверки не выполнено, вердикт ничего не значит.")
+    if not has_evidence(checks):
+        lines.append("ВНИМАНИЕ: ни одной реальной проверки не выполнено: решение отклонено "
+                     "как непроверенное (PROVE-COMPLETE).")
     elif unchecked:
         lines.append("ВНИМАНИЕ: часть проверок не выполнена, подробности выше.")
     return "\n".join(lines) + "\n"
