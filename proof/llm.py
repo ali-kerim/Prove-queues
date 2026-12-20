@@ -198,7 +198,11 @@ def _copy_solution(solution, dest, skip):
     skip = os.path.abspath(skip)
 
     def ignore(d, names):
-        return [n for n in names if os.path.abspath(os.path.join(d, n)) == skip]
+        out = [n for n in names if os.path.abspath(os.path.join(d, n)) == skip]
+        # DEFECT.md — разметка дефекта, подсказка для модели: в её копию не кладём (на любой глубине)
+        if "DEFECT.md" in names:
+            out.append("DEFECT.md")
+        return out
 
     shutil.copytree(solution, dest, symlinks=True, ignore=ignore)
 

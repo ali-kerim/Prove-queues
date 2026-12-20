@@ -13,6 +13,7 @@ PROOF_LLM) делает статические проверки и пишет ve
   PROVE_JOBS         число одновременных запусков (по умолчанию — число ядер)
   PROVE_RULES        каталог правил вместо rules/
   PROVE_LLM_LIMIT    через сколько секунд от старта LLM прерывается (540)
+  PROVE_LLM_RETRY_MIN  повтор LLM после сбоя, если до её срока осталось не меньше стольких секунд (120)
 """
 import sys
 
@@ -31,7 +32,7 @@ sys.path.insert(0, HERE)
 
 from proof.llm import prepare_llm, run_llm  # noqa: E402
 from proof.runner import run_scenarios  # noqa: E402
-from proof.summary import build_summary  # noqa: E402
+from proof.summary import build_summary, has_evidence, reason  # noqa: E402
 
 TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сценарии и LLM вместе
 # Новые сценарии не стартуют после этого момента: запущенный последним укладывается
@@ -39,6 +40,8 @@ TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сцен
 START_LIMIT_S = 480
 # LLM прерывается к этому моменту: остаётся запас на сборку вердикта.
 LLM_LIMIT_S = 540
+# Повтор вызова LLM после сбоя — только если до срока LLM осталось не меньше этого.
+LLM_RETRY_MIN_S = 120
 
 
 def log(msg):
@@ -89,12 +92,26 @@ def main(argv=None):
     llm_cmd = os.environ.get("PROOF_LLM", "")
     prepared = prepare_llm(solution, out) if llm_cmd.strip() else None
 
-    def stage_llm():
+    def llm_once():
         left = t_start + llm_limit - time.monotonic()
         checks = run_llm(solution, out, cmd=llm_cmd, rules_dir=rules,
                          timeout=left, log=log, prepared=prepared)
         for c in checks:
             c["llm"] = True
+        return checks
+
+    def stage_llm():
+        checks = llm_once()
+        # Сбой без единого результата: один повтор на остатке бюджета. Бюджет денег кончился —
+        # повтор бесполезен и тратит ещё; времени мало — не успеет.
+        retry_min = float(os.environ.get("PROVE_LLM_RETRY_MIN", LLM_RETRY_MIN_S))
+        if (llm_cmd.strip() and checks and not has_evidence(checks)
+                and not any(c.get("why") == "llm-budget" for c in checks)
+                and t_start + llm_limit - time.monotonic() >= retry_min):
+            log("LLM не дала ни одной проверки: повтор на остатке времени")
+            again = llm_once()
+            if has_evidence(again):
+                checks = again
         return checks
 
     # Этапы идут одновременно, общий бюджет — TOTAL_BUDGET_S. Сбой этапа — «не проверено»,
@@ -115,6 +132,11 @@ def main(argv=None):
             checks.append({"id": "PROVE-INTERNAL:llm", "status": "pass", "why": "prove", "llm": True,
                            "detail": f"не проверено: ошибка prove: {type(e).__name__}: {e}"})
 
+    if not has_evidence(checks):
+        # Ни одной реальной проверки (сбой обоих этапов, пустой набор): принимать нечего.
+        whys = sorted({reason(c["why"]) for c in checks if c.get("why")})
+        checks.append({"id": "PROVE-COMPLETE:no-evidence", "status": "fail",
+                       "detail": "не выполнено ни одной проверки" + (": " + ", ".join(whys) if whys else "")})
     verdict = build_verdict(checks)
     write_atomic(os.path.join(out, "verdict.json"),
                  json.dumps(verdict, ensure_ascii=False, indent=2))

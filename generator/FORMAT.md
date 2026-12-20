@@ -129,7 +129,7 @@ generator/scenarios/<имя>/
 | Поле | Что это |
 |---|---|
 | `unit_uuid` | машина или `"*"` — все машины |
-| `compare` | какие поля публикации сравнивать, например `["result", "from_station", "to_station", "gain_seconds"]` или `["result", "reason"]`. Остальные не сравниваются |
+| `compare` | какие поля публикации сравнивать, например `["result", "from_station", "to_station", "gain_seconds"]` или `["at", "result", "reason"]`. Остальные не сравниваются. Поле `at` решения (`T-AT`) сравнивается точно, без `tolerance_s` |
 | `tolerance_s` | допуск для времени (`at`) и `gain_seconds`, с — по тому же правилу, что у `queue`. Считает расчёт |
 | `tolerance_why` | откуда взялся допуск |
 | `expect` | ожидаемые публикации с `at` не позже `checkpoint`. Элемент — объект с полями `decision.v1`; `unit_uuid` в нём обязателен всегда, даже при `unit_uuid: "*"`. Порядок задан **внутри каждой машины**; между машинами он не важен (`A-CROSS-STATION`). `[]` — ни одной; тогда `compare` и `tolerance_*` не нужны |

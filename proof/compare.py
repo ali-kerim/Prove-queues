@@ -106,12 +106,13 @@ def values_diff(field, exp, got, tol):
     return f"{field}: ожидали {_show(exp)}, получили {_show(got)}"
 
 
-def _dict_diff(fields, exp, got, tol, skip=()):
+def _dict_diff(fields, exp, got, tol, skip=(), exact=()):
+    """exact — поля, которые сравниваются без допуска (at решения: T-AT)."""
     diffs = []
     for f in fields:
         if f in skip:
             continue
-        d = values_diff(f, exp.get(f), got.get(f), tol)
+        d = values_diff(f, exp.get(f), got.get(f), 0 if f in exact else tol)
         if d:
             diffs.append(d)
     return diffs
@@ -187,7 +188,7 @@ def check_decisions(spec, decision_pubs):
             continue
         for i, (e, g) in enumerate(zip(e_list, g_list)):
             fields = spec.get("compare") or [k for k in e if k != "unit_uuid"]
-            for d in _dict_diff(fields, e, g, tol):
+            for d in _dict_diff(fields, e, g, tol, exact=("at",)):
                 diffs.append(f"{u}[{i}] {d}")
     if diffs:
         return "fail", f"decision.v1 до {spec['checkpoint']}: " + "; ".join(diffs)

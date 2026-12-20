@@ -23,6 +23,7 @@
       "after_line": 177,
       "checkpoint": "2026-09-15T12:05:00Z",
       "compare": [
+        "at",
         "result",
         "reason"
       ],
