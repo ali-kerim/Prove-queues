@@ -436,6 +436,14 @@ class Summary(StaticBase):
         self.assertReject(v, "SV-KAFKA-IN")
         self.assertEqual(self.llm_calls(), 2)
 
+    def test_merge_shows_reason_of_last_attempt_for_unclosed_gap(self):
+        # первая попытка не уложилась во время, повтор — сбой: в сводке причина повтора, не устаревшая
+        from proof.summary import merge_llm
+        first = [{"id": "C", "status": "pass", "detail": "не проверено: время", "why": "llm-time", "llm": True}]
+        again = [{"id": "C", "status": "pass", "detail": "не проверено: сбой", "why": "llm-fail", "llm": True}]
+        out = merge_llm(first, again)
+        self.assertEqual([(c["id"], c["why"]) for c in out], [("C", "llm-fail")])
+
     def test_merge_keeps_real_first_result(self):
         from proof.summary import merge_llm
         ok = {"id": "A", "status": "pass", "detail": "ok", "llm": True}
