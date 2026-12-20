@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "scenario": "r-no-gain-below-60",
+  "title": "Выигрыш 50 с, меньше порога 60 с: отказ no_gain, машина остаётся в очереди своей станции",
+  "source": "R-GAIN: меньше 60 с — rejected, no_gain; R-MOVE: без рекомендации машина остаётся у своей станции",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-GAIN:r-no-gain-below-60:rejected",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-PUBLISH",
+        "T-AT",
+        "ST-AT",
+        "OC-OCCUPY",
+        "OC-WAIT"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 177,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "result",
+        "reason"
+      ],
+      "tolerance_s": 4.89,
+      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (14470 м / 10 м/с)",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "rejected",
+          "reason": "no_gain"
+        }
+      ],
+      "why": [
+        "Как в r-gain-exact-60, но T-11 заняла S2 на 10 с позже, в X-52: освободит её в X+178.",
+        "T-03 строго посередине пары S1–S2, приезд к обеим X+149. Ожидание у S1: (X+228) − (X+149) = 79 с; у S2: (X+178) − (X+149) = 29 с; у S3 — 421 с, у S4 — 353 с (R-WAIT).",
+        "Выбирается S2 (R-CHOOSE), выигрыш 79 − 29 = 50 с меньше порога 60 с — отказ no_gain (R-GAIN). Расчёт один: одна запись decision.v1 (R-PUBLISH)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-no-gain-below-60:stays-in-own-queue",
+      "rules": [
+        "R-MOVE",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 177,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.3,
+      "tolerance_why": "2 с + 0,2 % × 149 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (1490 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:05:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:04:58Z",
+            "free_at": "2026-09-15T12:08:48Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-03",
+            "eta": "2026-09-15T12:07:29Z",
+            "service_start": "2026-09-15T12:08:48Z",
+            "free_at": "2026-09-15T12:12:38Z",
+            "wait_seconds": 79
+          }
+        ]
+      },
+      "why": [
+        "Без рекомендации T-03 остаётся в очереди своей S1 (R-MOVE действует только после рекомендации).",
+        "T-01 заняла S1 в X-2: free_at X+228. T-03: приезд X+149, начало обслуживания X+228, ожидание 79 с, free_at X+458 (Q-START, Q-WAIT, Q-FREE)."
+      ]
+    }
+  ]
+}

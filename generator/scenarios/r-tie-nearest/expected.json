@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "scenario": "r-tie-nearest",
+  "title": "Две чужие свободные станции с нулевым ожиданием, своя занята: выбирается ближайшая",
+  "source": "R-CHOOSE: при равенстве — своя, затем ближайшая к машине. A-WAIT-TIE: ожидание 0 у обеих с запасом, ближайшая — S1",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-CHOOSE:r-tie-nearest:nearest-of-two-free",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-PUBLISH",
+        "T-AT",
+        "ST-AT",
+        "OC-OCCUPY",
+        "A-WAIT-TIE"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-12",
+      "after_line": 74,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "result",
+        "from_station",
+        "to_station",
+        "gain_seconds"
+      ],
+      "tolerance_s": 4.89,
+      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-12 (14470 м / 10 м/с)",
+      "expect": [
+        {
+          "unit_uuid": "T-12",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "recommended",
+          "from_station": "S2",
+          "to_station": "S1",
+          "gain_seconds": 70
+        }
+      ],
+      "why": [
+        "T-11 заняла свою S2 в X-11 и освободит её в X+219. T-12 (тоже S2) — первым сообщением в 1508 м от S2, вторым, в момент X, в 1490 м: расчёт (R-TRIGGER). Она в середине пары S1–S2: 1490 м и до S1, и до S2; до S3 — 11490 м, до S4 — 14470 м.",
+        "Приезд к S2 — X+149, ожидание (X+219) − (X+149) = 70 с. S1 и S3 свободны, на них ни одной машины: ожидание 0 у обеих, точно (R-WAIT; A-WAIT-TIE: нулевое с запасом). S4 занята очередью из восьми машин: приезд X+1447, освобождение X+1800, ожидание 353 с.",
+        "Наименьшее ожидание 0 у S1 и S3 — равенство, своя станция в нём не участвует (у неё 70 с). Из двух выбирается ближайшая к машине, S1 (1490 м против 11490 м) (R-CHOOSE). Учёт пути делает S3 только хуже, так что оба прочтения выигрыша выбирают S1 (A-GAIN-PATH).",
+        "Выигрыш 70 − 0 = 70 с не меньше 60 с: рекомендация S2 → S1 (R-GAIN)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-tie-nearest:in-nearest-queue",
+      "rules": [
+        "R-MOVE",
+        "R-CHOOSE",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 74,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.3,
+      "tolerance_why": "2 с + 0,2 % × 149 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-12 (1490 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:05:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-12",
+            "eta": "2026-09-15T12:07:29Z",
+            "service_start": "2026-09-15T12:07:29Z",
+            "free_at": "2026-09-15T12:11:19Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "В очереди рекомендованной S1 — одна T-12: приезд X+149 (1490 м / 10 м/с от X), станция свободна, начало X+149, free_at X+379, ожидание 0 (R-MOVE, Q-START, Q-FREE, Q-WAIT)."
+      ]
+    }
+  ]
+}

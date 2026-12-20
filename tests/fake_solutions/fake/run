@@ -73,8 +73,14 @@ for c in exp["checks"]:
             queue.append(pub)
         else:
             queue.append(pub)
-    else:
-        dec += [conv(e) for e in c["expect"]]
+    elif c["kind"] == "decisions":
+        # проверки одной машины на разных контрольных точках идут нарастающим итогом: берём самую полную
+        for u in {e["unit_uuid"] for e in c["expect"]}:
+            have = [d for d in dec if d["unit_uuid"] == u]
+            new = [conv(e) for e in c["expect"] if e["unit_uuid"] == u]
+            if len(new) > len(have):
+                dec = [d for d in dec if d["unit_uuid"] != u] + new
+    # no_repeat: ожидаемого ответа нет, подставному решению нечего подделывать
 if mode == "extra_rec":
     dec.append({"unit_uuid": "T-02", "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "result": "recommended", "from_station": "S1", "to_station": "S2", "gain_seconds": 80})

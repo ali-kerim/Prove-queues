@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "scenario": "p-no-repeat",
+  "title": "Очереди не меняются более двух минут при сообщениях каждую секунду: одинаковые подряд очереди не публикуются",
+  "source": "P-NO-REPEAT: две публикации одной станции подряд с одинаковой очередью (поле at не в счёт) — fail",
+  "site": "base",
+  "checks": [
+    {
+      "id": "P-NO-REPEAT:p-no-repeat:no-identical-in-row",
+      "rules": [
+        "P-NO-REPEAT",
+        "P-ON-CHANGE",
+        "OC-OCCUPY",
+        "OC-WAIT",
+        "Q-OCCUPANT"
+      ],
+      "kind": "no_repeat",
+      "station_uuid": "*",
+      "after_line": 358,
+      "checkpoint": "2026-09-15T12:03:40Z",
+      "why": [
+        "После Y+5 состав, порядок и времена в очередях S1 ([T-01 занявшая, T-02 ждёт: начало Y+230]) и S3 ([T-21]) не меняются: все машины стоят, часы «сейчас» идут от сообщений. 115 с по сообщению в секунду от каждой машины: решение, публикующее очередь на каждое сообщение, повторит её.",
+        "Проверка: у каждой станции две подряд идущие публикации с at не позже контрольной точки не должны нести одинаковые очереди (все поля записей точно, без допуска; поле at не сравнивается) (P-NO-REPEAT)."
+      ]
+    },
+    {
+      "id": "P-ON-CHANGE:p-no-repeat:s1-final",
+      "rules": [
+        "P-ON-CHANGE",
+        "OC-OCCUPY",
+        "OC-WAIT",
+        "Q-OCCUPANT",
+        "Q-START",
+        "Q-FREE",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 358,
+      "checkpoint": "2026-09-15T12:03:40Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:03:40Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:01:40Z",
+            "free_at": "2026-09-15T12:05:30Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:01:45Z",
+            "service_start": "2026-09-15T12:05:30Z",
+            "free_at": "2026-09-15T12:09:20Z",
+            "wait_seconds": 225,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "Очередь S1 после всех сообщений: T-01 занимает в Y, free_at Y+230 (Q-OCCUPANT); T-02 ждёт в радиусе, начало Y+230, free_at Y+460 (OC-WAIT; её eta и ожидание не сравниваются, A-WAITER-ETA). Проверка гарантирует, что публикации вообще были: решение без публикаций проходило бы P-NO-REPEAT пустым."
+      ]
+    }
+  ]
+}

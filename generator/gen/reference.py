@@ -92,6 +92,8 @@ class Model:
         self.decisions = []  # публикации decision.v1 с пояснениями для проверок
         self.snap = {sid: [] for sid in self.stations}  # состав очереди после последнего учтённого сообщения
         self.changed = {sid: False for sid in self.stations}  # последнее учтённое сообщение изменило состав/порядок
+        self.snap_full = {sid: [] for sid in self.stations}  # очередь с точностью до секунды после последнего сообщения
+        self.repeat_chances = {sid: 0 for sid in self.stations}  # учтённых сообщений, после которых очередь не изменилась
 
     # --- вход ---
     def feed(self, text):
@@ -118,6 +120,10 @@ class Model:
             ids = [e["unit"] for e in self.entries(sid)]
             self.changed[sid] = ids != self.snap[sid]
             self.snap[sid] = ids
+            full = [_entry_key(e) for e in self.entries(sid)]
+            if full and full == self.snap_full[sid]:
+                self.repeat_chances[sid] += 1  # здесь решение, публикующее на каждое сообщение, повторит очередь
+            self.snap_full[sid] = full
         return True
 
     def _dist(self, u, p):
@@ -268,6 +274,12 @@ def _entry_out(e):
     return out
 
 
+def _entry_key(e):
+    """Запись очереди с точностью до секунды (как в публикации)."""
+    return (e["unit"], None if e["eta"] is None else iso(e["eta"]), iso(e["start"]), iso(e["free"]),
+            _num(e["wait"]))
+
+
 def _tolerance(deps):
     """Допуск и объяснение по списку (машина, время в пути, с)."""
     if not deps:
@@ -334,8 +346,14 @@ def fill_check(site, lines, spec):
         check["expect"] = [d["record"] for d in picked]
         info["gaps"] = []  # запас по горизонту для рекомендаций проверяет валидатор по info["decisions"]
         info["base_issues"] = [b for d in m.decisions for b in d["info"]["base_issues"]]
+    elif kind == "no_repeat":
+        sid = spec["station_uuid"]
+        if sid != "*" and sid not in m.stations:
+            raise ValueError("станция %r неизвестна" % sid)
+        check.update(station_uuid=sid, after_line=n, checkpoint=iso(now))
+        info["repeat_chances"] = (sum(m.repeat_chances.values()) if sid == "*" else m.repeat_chances[sid])
     else:
-        raise ValueError("kind должен быть queue или decisions")
+        raise ValueError("kind должен быть queue, decisions или no_repeat")
     check["why"] = spec["why"]
     info["tol"] = check.get("tolerance_s", tolerance_s(0))
     return check, info

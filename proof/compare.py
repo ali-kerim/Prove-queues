@@ -192,6 +192,52 @@ def check_decisions(spec, decision_pubs):
     return "pass", f"decision.v1 до {spec['checkpoint']} совпали ({len(want)} публикаций)"
 
 
+def _exact_entry(entry):
+    """Запись очереди для точного сравнения: моменты — как моменты (A-ISO-FORM), остальное как есть."""
+    if not isinstance(entry, dict):
+        return entry
+    out = {}
+    for k, v in entry.items():
+        if k in TIME_FIELDS and v is not None:
+            try:
+                v = ("time", parse_time(v))
+            except BadTime:
+                v = ("raw", v)
+        out[k] = v
+    return out
+
+
+def check_no_repeat(spec, queue_pubs):
+    """(status, detail) проверки kind=no_repeat (P-NO-REPEAT): две подряд идущие публикации станции
+    с at не позже контрольной точки не должны нести одинаковую очередь. Сравнение точное, без допуска:
+    все поля всех записей совпадают, моменты — как моменты; поле at публикации не в счёт."""
+    cp = parse_time(spec["checkpoint"])
+    sid = spec["station_uuid"]
+    pubs = _upto(queue_pubs, cp)
+    stations = [r.get("station_uuid") for r in pubs] if sid == "*" else [sid]
+    seen = []
+    for s in stations:
+        if s not in seen:
+            seen.append(s)
+    repeats, total = [], 0
+    for s in seen:
+        mine = [r for r in pubs if r.get("station_uuid") == s]
+        total += len(mine)
+        for i in range(1, len(mine)):
+            a, b = mine[i - 1].get("queue"), mine[i].get("queue")
+            if isinstance(a, list) and isinstance(b, list):
+                same = [_exact_entry(x) for x in a] == [_exact_entry(x) for x in b]
+            else:
+                same = a == b
+            if same:
+                repeats.append(f"{s}: публикации {i} и {i + 1} (at {mine[i - 1].get('at')} и {mine[i].get('at')}) "
+                               f"с одинаковой очередью {_show(b)}")
+    if repeats:
+        return "fail", "одинаковые подряд очереди не публикуются: " + "; ".join(repeats[:3]) + (
+            f" (и ещё {len(repeats) - 3})" if len(repeats) > 3 else "")
+    return "pass", f"повторов нет: {total} публикаций queue.v1 до {spec['checkpoint']}"
+
+
 def max_input_ts(telemetry_path):
     """Наибольший числовой ts во входе; None, если нет ни одного."""
     best = None
@@ -252,6 +298,8 @@ def compare_scenario(expected, telemetry_path, workdir):
                 status, detail = check_queue(spec, queue_pubs)
             elif spec["kind"] == "decisions":
                 status, detail = check_decisions(spec, decision_pubs)
+            elif spec["kind"] == "no_repeat":
+                status, detail = check_no_repeat(spec, queue_pubs)
             else:
                 raise ValueError(f"неизвестный kind {spec['kind']!r}")
         except (KeyError, ValueError) as e:  # ошибка сценария, не решения
