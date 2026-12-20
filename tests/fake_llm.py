@@ -15,6 +15,7 @@
   hang     спит, пока её не убьют
   noop     ничего не пишет, код 0 (как nofile)
   failonce первый вызов в этой копии падает (код 1), следующий работает как grep
+  partialonce  первый вызов как partial, следующие как grep
   partial  пишет оборванный JSON: одна запись целая, вторая обрезана
 Формат stdout — FAKE_LLM_FORMAT: text (по умолчанию), json, stream-json.
 Стоимость вызова в json и stream-json — FAKE_LLM_COST (по умолчанию 0.01)."""
@@ -41,6 +42,8 @@ if mode == "failonce":
             print(json.dumps({"type": "result", "is_error": True, "total_cost_usd": cost}))
         sys.exit(1)
     mode = "grep"
+if mode == "partialonce":  # первый вызов — оборванный ответ, следующие — как grep
+    mode = "partial" if open("llm-calls.txt").read() == "x" else "grep"
 
 
 def grep():

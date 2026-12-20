@@ -263,12 +263,14 @@ def spent_usd(base):
 
 
 def run_llm(solution, out_dir, *, cmd, rules_dir, timeout, log=lambda m: None,
-            prepared=None, attempt=1):
+            prepared=None, attempt=1, only=None):
     """Один вызов LLM. Возвращает список проверок {"id","status","detail"[,"why"]};
     не бросает исключений: любой сбой — «pass, не проверено» по каждой проверке списка."""
     ids = []
     try:
         ids = list_checks(rules_dir)
+        if only is not None:  # повтор: спрашиваем только то, что не закрыто
+            ids = [i for i in ids if i in only]
         if not ids:
             return []
         if not cmd or not cmd.strip():
