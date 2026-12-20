@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Подставное решение для тестов prove. Читает ответ из expected.json рядом с входом
+(это подделка: настоящее решение так не делает) и портит его по режиму из файла
+`mode` рядом с этим скриптом."""
+import argparse, json, os, subprocess, sys, time
+from datetime import datetime, timedelta, timezone
+
+here = os.path.dirname(os.path.abspath(__file__))
+mode = open(os.path.join(here, "mode")).read().strip() if os.path.exists(os.path.join(here, "mode")) else "good"
+ap = argparse.ArgumentParser()
+ap.add_argument("--config"); ap.add_argument("--input"); ap.add_argument("--out")
+a = ap.parse_args()
+exp = json.load(open(os.path.join(os.path.dirname(a.input), "expected.json")))
+
+if mode == "crash":
+    print("boom", file=sys.stderr); sys.exit(1)
+if mode == "hang":
+    child = subprocess.Popen(["sleep", "1000"])
+    open(os.path.join(a.out, "child.pid"), "w").write(str(child.pid))
+    time.sleep(1000)
+if mode == "sleep30":
+    time.sleep(float(os.environ.get("FAKE_SLEEP", 30)))
+if mode in ("needs_net", "tries_net_ok"):
+    import socket
+    try:
+        socket.create_connection(("1.1.1.1", 53), timeout=3).close()
+    except OSError:
+        if mode == "needs_net":
+            print("network unreachable", file=sys.stderr); sys.exit(1)
+
+T = ("eta", "service_start", "free_at", "at")
+
+def fmt(v, key=None):
+    if v is None or mode in ("good", "wait0"):
+        return v
+    dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    if mode == "plus00": return dt.isoformat()
+    if mode == "fraction": return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    if mode == "naive": return dt.strftime("%Y-%m-%dT%H:%M:%S")
+    if mode == "tz": return dt.astimezone(timezone(timedelta(hours=3))).isoformat()
+    if mode == "off2" and key != "at":  # расхождение 2 с при допуске 2,32 с (at — граница, не сдвигаем)
+        return (dt + timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return v
+
+def conv(o):
+    o = dict(o)
+    for k in T:
+        if k in o: o[k] = fmt(o[k], k)
+    if mode == "off2" and o.get("wait_seconds") is not None:
+        o["wait_seconds"] += 2
+    if mode == "wait0" and "wait_seconds" in o:
+        o["wait_seconds"] = 0
+    return o
+
+queue, dec = [], []
+for c in exp["checks"]:
+    if c["kind"] == "queue":
+        pub = dict(station_uuid=c["station_uuid"], **conv({"at": c["expect"]["at"]}))
+        pub["queue"] = [conv(e) for e in c["expect"]["queue"]]
+        pub["queue"] = [{k: v for k, v in e.items() if k != "skip"} for e in pub["queue"]]
+        if mode == "wait0":
+            pub["queue"][-1]["wait_seconds"] = 0
+        if mode == "huge":
+            pub["queue"][-1]["wait_seconds"] = 10 ** 400
+        if mode == "mixed":
+            other = {"station_uuid": "S2", "at": c["expect"]["at"], "queue": []}
+            early = dict(pub, at="2026-09-15T11:59:40Z",
+                         queue=[dict(pub["queue"][0], free_at="2026-09-15T12:09:00Z")])
+            queue += [other, early, other, pub, other]
+        elif mode == "intermediate":
+            for i in range(3):
+                queue.append(dict(pub, at=f"2026-09-15T11:59:{10 + i}Z", queue=pub["queue"][:1]))
+            queue.append(pub)
+        else:
+            queue.append(pub)
+    else:
+        dec += [conv(e) for e in c["expect"]]
+if mode == "extra_rec":
+    dec.append({"unit_uuid": "T-02", "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "result": "recommended", "from_station": "S1", "to_station": "S2", "gain_seconds": 80})
+w = lambda name, rows: open(os.path.join(a.out, name), "w").write("".join(json.dumps(r) + "\n" for r in rows))
+w("queue.v1.jsonl", queue)
+if mode != "nodecision":
+    w("decision.v1.jsonl", dec)
