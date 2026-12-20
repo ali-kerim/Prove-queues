@@ -212,6 +212,40 @@ class Static(StaticBase):
 
     def test_fail_with_tiny_quote_is_downgraded(self):
         self.downgraded(ref="src/service.py:5", quote="def")
+        self.downgraded(ref="src/service.py:5", quote="handle(")  # 7 знаков: короче минимума 8
+
+    def test_fail_with_common_word_quote_is_downgraded(self):
+        # «import», «return», «consumer»: слово есть в любой программе и ничего не доказывает, даже если оно в файле
+        for word in ("import", "return", "consumer", "Consumer"):
+            with self.subTest(word=word):
+                d = self.downgraded(ref="src/service.py:2", quote=word)
+                self.assertIn("нет фрагмента кода quote", d["detail"])
+
+    def test_fail_quoted_only_from_comment_is_downgraded(self):
+        # фрагмент есть в файле, но только в комментарии (строка 1 файла run — shebang): код нарушения не показывает
+        d = self.downgraded(ref="run:1", quote="#!/bin/sh")
+        self.assertIn("только в комментариях", d["detail"])
+
+    def test_real_answers_of_quote_round_are_reproduced_offline(self):
+        # ответы настоящей модели из calibration-raw/quote-round/ пересобираются в те же вердикты без вызова модели:
+        # k01–k05 дают те же fail (ничего не понижено), good и good-alt — ни одного
+        from proof.llm import _entries, assemble, list_checks
+        base = os.path.join(ROOT, "calibration-raw", "quote-round")
+        ids = list_checks(os.path.join(ROOT, "rules"))
+        names = sorted(os.listdir(base))
+        self.assertEqual(len(names), 7)
+        for name in names:
+            with self.subTest(solution=name):
+                with open(os.path.join(base, name, "answer.json"), encoding="utf-8") as f:
+                    entries = _entries(f.read())
+                with open(os.path.join(base, name, "verdict.json"), encoding="utf-8") as f:
+                    want = sorted(c["id"] for c in json.load(f)["checks"]
+                                  if c["status"] == "fail" and (":static" in c["id"] or c["id"].startswith("angle")))
+                sol = os.path.join(ROOT, "solutions", name)
+                got = assemble(entries, ids, sol, [sol])
+                self.assertEqual(sorted(c["id"] for c in got if c["status"] == "fail"), want)
+                self.assertEqual([c["id"] for c in got if c.get("why") == "llm-ref"], [])
+                self.assertEqual(bool(want), name.startswith("defect-"))
 
     def test_fail_line_is_computed_from_quote(self):
         # модель назвала строку 3 (пустая), но фрагмент есть в строке 5: номер берётся по фрагменту

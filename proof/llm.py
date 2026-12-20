@@ -123,7 +123,8 @@ def _rel_path(path, roots):
     return rel
 
 
-QUOTE_MIN = 5  # короче — совпадает почти с любой строкой и ничего не доказывает
+QUOTE_MIN = 8  # короче — совпадает почти с любой строкой и ничего не доказывает
+_ONE_WORD = re.compile(r"^\w+$")  # `import`, `return`, `consumer`: слово, а не фрагмент кода
 
 
 def _norm(text):
@@ -162,8 +163,9 @@ def ref_exists(entry, solution, roots):
     if not os.path.isfile(full):
         return False, f"файла {rel} нет"
     quote = _quote_of(entry)
-    if quote is None or len(quote) < QUOTE_MIN:
-        return False, f"у fail нет фрагмента кода quote (не короче {QUOTE_MIN} знаков)"
+    if quote is None or len(quote) < QUOTE_MIN or _ONE_WORD.match(quote):
+        return False, (f"у fail нет фрагмента кода quote (не короче {QUOTE_MIN} знаков и не одно слово: "
+                       "нужна строка или выражение из кода)")
     with open(full, "rb") as f:
         text = f.read().decode("utf-8", "replace")
     lines = text.split("\n")
@@ -172,8 +174,12 @@ def ref_exists(entry, solution, roots):
     if not 1 <= parsed[1] <= len(lines):
         return False, f"в {rel} нет строки {parsed[1]} (всего {len(lines)})"
     hits = [n for n, line in enumerate(lines, 1) if quote in _norm(line)]
+    code_hits = [n for n in hits if not _norm(lines[n - 1]).startswith("#")]  # комментарий — не код
     if not hits:
         return False, f"фрагмент {quote[:60]!r} не найден в {rel}"
+    if not code_hits:
+        return False, f"фрагмент {quote[:60]!r} есть в {rel} только в комментариях, а не в коде"
+    hits = code_hits
     line = min(hits, key=lambda n: (abs(n - parsed[1]), n))
     return True, f"{rel}:{line}"
 
