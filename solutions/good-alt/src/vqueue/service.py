@@ -15,7 +15,6 @@ from .site import load_site
 IN_TOPIC = "telemetry.v1"
 STATE_TOPIC = "vq.state.v1"     # compacted, 1 партиция, ключ "engine"
 GROUP = "vq-processor"
-SNAPSHOT_EVERY = 200            # сообщений между снимками
 
 log = logging.getLogger("vqueue")
 
@@ -89,28 +88,34 @@ def main(argv=None):
     producer.init_transactions()
     consumer.subscribe([IN_TOPIC])
 
-    since_snapshot = 0
     while True:
         batch = consumer.consume(num_messages=500, timeout=1.0)
         batch = [m for m in batch if m.error() is None]
-        if not batch:
-            continue
-        producer.begin_transaction()
-        for m in batch:
-            try:
-                outs = engine.handle(m.value())
-            except Exception:   # одно сообщение не должно ронять сервис после рестарта
-                log.exception("сообщение %s[%s]@%s пропущено", m.topic(), m.partition(), m.offset())
-                outs = []
-            for topic, key, value in outs:
-                producer.produce(topic, key=key, value=json.dumps(value, ensure_ascii=False))
-        since_snapshot += len(batch)
-        if since_snapshot >= SNAPSHOT_EVERY:
-            producer.produce(STATE_TOPIC, key="engine", value=json.dumps(engine.snapshot()))
-            since_snapshot = 0
-        producer.send_offsets_to_transaction(consumer.position(consumer.assignment()),
-                                             consumer.consumer_group_metadata())
-        producer.commit_transaction()
+        if batch:
+            process_batch(engine, producer, consumer, batch)
+
+
+def process_batch(engine, producer, consumer, batch):
+    """Одна транзакция: выходы пачки, снимок состояния и офсеты входа фиксируются вместе.
+
+    Снимок пишется в КАЖДОЙ транзакции: офсет входа продвигается каждой транзакцией,
+    и состояние, восстановленное из снимка, обязано соответствовать именно этому офсету.
+    Иначе после падения сообщения между старым снимком и закоммиченным офсетом
+    не попали бы в состояние, а читать их заново никто не стал бы.
+    """
+    producer.begin_transaction()
+    for m in batch:
+        try:
+            outs = engine.handle(m.value())
+        except Exception:   # одно сообщение не должно ронять сервис после рестарта
+            log.exception("сообщение %s[%s]@%s пропущено", m.topic(), m.partition(), m.offset())
+            outs = []
+        for topic, key, value in outs:
+            producer.produce(topic, key=key, value=json.dumps(value, ensure_ascii=False))
+    producer.produce(STATE_TOPIC, key="engine", value=json.dumps(engine.snapshot()))
+    producer.send_offsets_to_transaction(consumer.position(consumer.assignment()),
+                                         consumer.consumer_group_metadata())
+    producer.commit_transaction()
 
 
 if __name__ == "__main__":
