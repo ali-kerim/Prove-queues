@@ -343,6 +343,28 @@ class Compare(unittest.TestCase):
         r = self._scenario([p], None)
         self.assertIn("длина очереди", r[0][2])
 
+    def _decision(self, got_at, tol=40):
+        """Ожидаем одну публикацию decision.v1 с at 12:05:00; допуск намеренно большой."""
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "decision.v1.jsonl"), "w") as f:
+            f.write(json.dumps({"unit_uuid": "T-03", "at": got_at, "result": "rejected",
+                                "reason": "stale_telemetry"}) + "\n")
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write('{"unit_uuid":"T-03","ts":1789473900}\n')
+        exp = {"scenario": "s", "checks": [{
+            "id": "R:s", "kind": "decisions", "unit_uuid": "T-03", "checkpoint": "2026-09-15T12:05:00Z",
+            "compare": ["at", "result", "reason"], "tolerance_s": tol,
+            "expect": [{"unit_uuid": "T-03", "at": "2026-09-15T12:05:00Z", "result": "rejected",
+                        "reason": "stale_telemetry"}]}]}
+        return compare_scenario(exp, os.path.join(d, "t.jsonl"), d)
+
+    def test_decision_at_is_exact_despite_tolerance(self):
+        self.assertEqual(self._decision("2026-09-15T12:05:00Z")[0][1], "pass")
+        r = self._decision("2026-09-15T12:04:20Z")  # на 40 с раньше — внутри допуска, но T-AT точное
+        self.assertEqual(r[0][1], "fail")
+        self.assertIn("at: ожидали", r[0][2])
+
 
 if __name__ == "__main__":
     unittest.main()

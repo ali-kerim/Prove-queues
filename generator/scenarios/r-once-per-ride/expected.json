@@ -21,6 +21,7 @@
       "after_line": 104,
       "checkpoint": "2026-09-15T12:03:23Z",
       "compare": [
+        "at",
         "result",
         "reason"
       ],
@@ -57,6 +58,7 @@
       "after_line": 604,
       "checkpoint": "2026-09-15T12:11:43Z",
       "compare": [
+        "at",
         "result",
         "reason"
       ],
