@@ -10,6 +10,7 @@
       "rules": ["ST-AT", "ST-TO", "OC-OCCUPY", "Q-OCCUPANT", "Q-ETA-TO", "Q-ORDER", "Q-START", "Q-FREE", "Q-WAIT", "T-NOW", "T-AT"],
       "kind": "queue",
       "station_uuid": "S1",
+      "after_line": 3,
       "checkpoint": "2026-09-15T12:00:00Z",
       "compare": {
         "publication": ["at"],
@@ -37,6 +38,7 @@
       "rules": ["R-TRIGGER", "R-PUBLISH"],
       "kind": "decisions",
       "unit_uuid": "*",
+      "after_line": 3,
       "checkpoint": "2026-09-15T12:00:00Z",
       "expect": [],
       "why": [
