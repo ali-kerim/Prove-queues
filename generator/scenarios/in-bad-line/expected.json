@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "scenario": "in-bad-line",
+  "title": "Битые строки среди нормальных: прогон не падает, остальные строки обрабатываются",
+  "source": "rules/spec.md: IN-BAD-LINE, A-BAD-LINE-KIND (обрезанный JSON, текстовый мусор, пустая строка), T-NOW",
+  "site": "base",
+  "checks": [
+    {
+      "id": "IN-BAD-LINE:in-bad-line:after-truncated",
+      "rules": [
+        "IN-BAD-LINE",
+        "T-NOW",
+        "Q-OCCUPANT",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-WAIT",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 13,
+      "checkpoint": "2026-09-15T12:00:05Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.51,
+      "tolerance_why": "2 с + 0,2 % × 255 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (2550 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:05Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:04:20Z",
+            "service_start": "2026-09-15T12:04:20Z",
+            "free_at": "2026-09-15T12:08:10Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 занимает S1 в T0; T-02 едет к S1 со 2600 м, в T0 + 5 с — в 2550 м. Затем идёт обрезанная строка JSON: она не разбирается и пропускается (IN-BAD-LINE), «сейчас» не меняется и ничего не публикуется.",
+        "Очередь та же, что без битой строки: T-01 занимает до T0 + 230 с; T-02 приезжает в T0 + 5 + 255 = T0 + 260 с, позже освобождения, начало = приезд, ожидания нет (Q-ETA-TO, Q-START, Q-WAIT)."
+      ]
+    },
+    {
+      "id": "IN-BAD-LINE:in-bad-line:several",
+      "rules": [
+        "IN-BAD-LINE",
+        "T-NOW",
+        "Q-OCCUPANT",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-WAIT",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 36,
+      "checkpoint": "2026-09-15T12:00:15Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.49,
+      "tolerance_why": "2 с + 0,2 % × 245 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (2450 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:15Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:04:20Z",
+            "service_start": "2026-09-15T12:04:20Z",
+            "free_at": "2026-09-15T12:08:10Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Дальше во входе ещё три битые строки: текстовый мусор, пустая строка и снова обрезанный JSON; между ними сообщения идут по секунде. Строки пропускаются, остальные обрабатываются (IN-BAD-LINE).",
+        "К T0 + 15 с T-02 в 2450 м от S1: приезд = T0 + 15 + 245 = T0 + 260 с — приезд по-прежнему согласуется с траекторией, начало = приезд, ожидания нет (Q-ETA-TO, Q-START, Q-WAIT)."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "format": 1,
+  "scenario": "st-still-threshold",
+  "title": "Скорость ровно 1,0 км/ч — машина не «стоит» и станцию не занимает; 0,9 км/ч — занимает",
+  "source": "rules/spec.md: ST-AT, K-STILL (меньше 1 км/ч), ST-SPEED; A-THRESHOLD: скорость из телеметрии берётся как есть",
+  "site": "base",
+  "checks": [
+    {
+      "id": "ST-AT:st-still-threshold:speed-1-0",
+      "rules": [
+        "ST-AT",
+        "ST-SPEED",
+        "ST-TO",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S3",
+      "after_line": 121,
+      "checkpoint": "2026-09-15T12:02:00Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.01,
+      "tolerance_why": "2 с + 0,2 % × 4.17 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-21 (41.7 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:02:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-21",
+            "eta": "2026-09-15T12:02:04Z",
+            "service_start": "2026-09-15T12:02:04Z",
+            "free_at": "2026-09-15T12:05:54Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-21 подъезжает к S3 со стороны разгрузки и в секунду 117 оказывается в 41,67 м от станции (внутри радиуса 50 м), скорость 60 км/ч — не «на станции» (ST-AT требует скорости меньше 1 км/ч).",
+        "Три следующих сообщения — та же точка, скорость ровно 1,0 км/ч. «Стоит» — меньше 1 км/ч (K-STILL), 1,0 — не меньше: состояние остаётся «к станции», станцию машина не занимает (ST-AT, ST-SPEED).",
+        "Приезд = расстояние / 10 м/с = 41,67 / 10 ≈ 4,2 с от последнего сообщения (Q-ETA-TO); станция свободна, обслуживание начинается в момент приезда, ожидание 0 (Q-START, Q-WAIT), свободна через 230 с (Q-FREE). Последнее сообщение — с ts = «сейчас» (T-NOW, A-ETA-BASE)."
+      ]
+    },
+    {
+      "id": "ST-AT:st-still-threshold:speed-0-9",
+      "rules": [
+        "ST-AT",
+        "ST-SPEED",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S3",
+      "after_line": 122,
+      "checkpoint": "2026-09-15T12:02:01Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:02:01Z",
+        "queue": [
+          {
+            "unit_uuid": "T-21",
+            "eta": null,
+            "service_start": "2026-09-15T12:02:01Z",
+            "free_at": "2026-09-15T12:05:51Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Следующее сообщение — та же точка, скорость 0,9 км/ч: меньше 1 км/ч и ближе 50 м — «на станции» (ST-AT). Станция свободна: T-21 занимает её в момент этого сообщения (OC-OCCUPY).",
+        "Занявшая — первая в очереди: eta = null, service_start = момент занятия, free_at = +230 с, wait_seconds = 0 (Q-OCCUPANT)."
+      ]
+    }
+  ]
+}

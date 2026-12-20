@@ -1,0 +1,107 @@
+{
+  "format": 1,
+  "scenario": "q-stale-return",
+  "title": "Едущая к станции машина замолчала и выпала из очереди; новое сообщение возвращает её",
+  "source": "rules/spec.md: Q-STALE (исключается до свежей позиции), Q-MEMBERS, Q-ETA-TO, T-NOW",
+  "site": "base",
+  "checks": [
+    {
+      "id": "Q-STALE:q-stale-return:excluded",
+      "rules": [
+        "Q-STALE",
+        "Q-MEMBERS",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 33,
+      "checkpoint": "2026-09-15T12:00:31Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:31Z",
+        "queue": [
+          {
+            "unit_uuid": "T-02",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-02 занимает S1 в T0 и шлёт по сообщению в секунду. T-01 — одно сообщение в T0 в 1700 м от S1, «к станции» (ST-TO), и молчит.",
+        "К T0 + 31 с позиция T-01 старше «сейчас» на 31 с — больше 30 с: она исключена из очереди (Q-STALE). В очереди одна T-02: eta = null, service_start = T0, free_at = T0 + 230 с (Q-OCCUPANT)."
+      ]
+    },
+    {
+      "id": "Q-WAIT:q-stale-return:back-with-fresh",
+      "rules": [
+        "Q-STALE",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-WAIT",
+        "Q-ORDER",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 48,
+      "checkpoint": "2026-09-15T12:00:45Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.31,
+      "tolerance_why": "2 с + 0,2 % × 157.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-01 (1575 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:45Z",
+        "queue": [
+          {
+            "unit_uuid": "T-02",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-01",
+            "eta": "2026-09-15T12:03:22Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 27.5
+          }
+        ]
+      },
+      "why": [
+        "T-01 прислала свежее сообщение в T0 + 45 с (в 1575 м от S1, проехала 125 м за 45 с — скорость 10 км/ч), «сейчас» — T0 + 45 с: позиция свежая, T-01 снова в очереди (Q-STALE: исключается «до свежей позиции»).",
+        "Приезд = T0 + 45 + 157,5 = T0 + 202,5 с; станция занята T-02 до T0 + 230 с: начало в T0 + 230 с, ожидание 27,5 с, освобождение в T0 + 460 с (Q-START, Q-WAIT, Q-FREE)."
+      ]
+    }
+  ]
+}

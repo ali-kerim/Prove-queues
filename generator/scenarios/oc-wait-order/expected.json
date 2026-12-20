@@ -1,0 +1,78 @@
+{
+  "format": 1,
+  "scenario": "oc-wait-order",
+  "title": "Станция занята, в радиусе ждут ещё две машины: они обслуживаются по порядку прихода",
+  "source": "rules/spec.md: OC-WAIT, Q-ORDER, Q-START, Q-FREE, Q-OCCUPANT, A-WAITER-ETA, A-ENTRY-MOMENT",
+  "site": "base",
+  "checks": [
+    {
+      "id": "Q-ORDER:oc-wait-order:two-waiting",
+      "rules": [
+        "OC-WAIT",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-ORDER",
+        "Q-START",
+        "Q-FREE",
+        "A-WAITER-ETA",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 39,
+      "checkpoint": "2026-09-15T12:00:20Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:20Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:00:08Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 222,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          },
+          {
+            "unit_uuid": "T-03",
+            "eta": "2026-09-15T12:00:16Z",
+            "service_start": "2026-09-15T12:07:40Z",
+            "free_at": "2026-09-15T12:11:30Z",
+            "wait_seconds": 444,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-01 стоит на S1 с T0 и занимает её до T0 + 230 с (OC-OCCUPY, Q-OCCUPANT).",
+        "T-02 (первое сообщение T0 + 8 с) и T-03 (T0 + 16 с) стоят в радиусе станции со скоростью 0: станция занята, они ждут (OC-WAIT). Приезд — момент входа в радиус, у T-02 он раньше (Q-ORDER; приезды различаются больше чем на 5 с).",
+        "T-02 начинает в T0 + 230 с и освобождает в T0 + 460 с; T-03 — в T0 + 460 с и в T0 + 690 с (Q-START, Q-FREE). eta и wait_seconds ждущих не проверяются (A-WAITER-ETA)."
+      ]
+    }
+  ]
+}

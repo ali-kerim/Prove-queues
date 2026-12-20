@@ -1,0 +1,164 @@
+{
+  "format": 1,
+  "scenario": "oc-free-230-silent",
+  "title": "Занявшая станцию машина замолчала: станция занята до расчётного освобождения (230 с), затем свободна",
+  "source": "rules/spec.md: OC-FREE-230, Q-STALE-OCC, OC-WAIT, A-LINGER (после занятия + 230 с от занявшей нет сообщений), A-WAITER-ETA",
+  "site": "base",
+  "checks": [
+    {
+      "id": "Q-STALE-OCC:oc-free-230-silent:occupant-stale",
+      "rules": [
+        "Q-STALE-OCC",
+        "Q-STALE",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-WAIT",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 40,
+      "checkpoint": "2026-09-15T12:00:38Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.31,
+      "tolerance_why": "2 с + 0,2 % × 152.5 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-02 (1525 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:00:38Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:03:11Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 39.5
+          }
+        ]
+      },
+      "why": [
+        "T-01 заняла S1 в T0 (на станции, скорость 0) и замолчала. «Сейчас» двигают сообщения T-02: в T0 + 38 с последняя позиция T-01 старше «сейчас» на 38 с — больше 30 с (Q-STALE).",
+        "Занявшую станцию машину это не касается: станция занята до расчётного освобождения, T-01 остаётся первой с free_at = T0 + 230 с (Q-STALE-OCC, Q-OCCUPANT).",
+        "T-02 в 1525 м от S1: приезд = T0 + 38 + 152,5 = T0 + 190,5 с, раньше освобождения: начало в T0 + 230 с, ожидание 39,5 с (Q-START, Q-WAIT)."
+      ]
+    },
+    {
+      "id": "OC-WAIT:oc-free-230-silent:waiting-in-radius",
+      "rules": [
+        "OC-WAIT",
+        "Q-STALE-OCC",
+        "Q-START",
+        "Q-FREE",
+        "A-WAITER-ETA",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 231,
+      "checkpoint": "2026-09-15T12:03:49Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:03:49Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          },
+          {
+            "unit_uuid": "T-02",
+            "eta": "2026-09-15T12:02:07Z",
+            "service_start": "2026-09-15T12:03:50Z",
+            "free_at": "2026-09-15T12:07:40Z",
+            "wait_seconds": 103,
+            "skip": [
+              "eta",
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-02 доехала и стоит в радиусе S1, пока станция занята T-01: ждёт (OC-WAIT). Её приезд — момент входа в радиус; eta и wait_seconds ждущей машины не проверяются (A-WAITER-ETA).",
+        "T-01 молчит с T0 (старше «сейчас» на 229 с), но станция занята до T0 + 230 с (Q-STALE-OCC): она остаётся первой. T-02 начинает в T0 + 230 с, освобождает в T0 + 460 с (Q-START, Q-FREE)."
+      ]
+    },
+    {
+      "id": "OC-FREE-230:oc-free-230-silent:released-by-time",
+      "rules": [
+        "OC-FREE-230",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-STALE",
+        "T-NOW",
+        "T-AT"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 232,
+      "checkpoint": "2026-09-15T12:03:51Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:03:51Z",
+        "queue": [
+          {
+            "unit_uuid": "T-02",
+            "eta": null,
+            "service_start": "2026-09-15T12:03:51Z",
+            "free_at": "2026-09-15T12:07:41Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-01 так и не прислала ни одного сообщения: станция освободилась по времени, через 230 с после занятия (OC-FREE-230), в T0 + 230 с.",
+        "Первое сообщение T-02 после освобождения (T0 + 231 с, в радиусе, скорость 0): станция свободна — T-02 занимает её в T0 + 231 с (OC-OCCUPY). Она первая в очереди: eta = null, service_start = T0 + 231 с, free_at = T0 + 461 с (Q-OCCUPANT).",
+        "T-01 в очереди нет: станцию она больше не занимает, а её позиция старше «сейчас» на 231 с (Q-STALE)."
+      ]
+    }
+  ]
+}

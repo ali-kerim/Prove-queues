@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "scenario": "run-smoke",
+  "title": "Минимальный прогон: две занятые станции, рекомендаций нет — файл decision.v1.jsonl пуст или не создан",
+  "source": "rules/spec.md: RUN-EXIT (код 0, без сети, до 60 с), RUN-FILES (queue.v1.jsonl и decision.v1.jsonl в --out), A-EMPTY-FILE",
+  "site": "base",
+  "checks": [
+    {
+      "id": "RUN-FILES:run-smoke:queue-s1",
+      "rules": [
+        "RUN-FILES",
+        "RUN-EXIT",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "T-NOW",
+        "T-AT",
+        "T-ISO"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 2,
+      "checkpoint": "2026-09-15T12:00:00Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "Прогон завершился с кодом 0, в --out — файл queue.v1.jsonl (RUN-EXIT, RUN-FILES). T-01 стоит на S1 и занимает её в T0: в очереди S1 одна запись, free_at = T0 + 230 с (OC-OCCUPY, Q-OCCUPANT)."
+      ]
+    },
+    {
+      "id": "Q-OCCUPANT:run-smoke:queue-s3",
+      "rules": [
+        "Q-OCCUPANT",
+        "RUN-FILES",
+        "OC-OCCUPY",
+        "T-NOW",
+        "T-AT",
+        "T-ISO"
+      ],
+      "kind": "queue",
+      "station_uuid": "S3",
+      "after_line": 2,
+      "checkpoint": "2026-09-15T12:00:00Z",
+      "compare": {
+        "publication": [
+          "at"
+        ],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:00:00Z",
+        "queue": [
+          {
+            "unit_uuid": "T-21",
+            "eta": null,
+            "service_start": "2026-09-15T12:00:00Z",
+            "free_at": "2026-09-15T12:03:50Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-21 стоит на S3 и занимает её в T0: очередь S3 из одной записи. Публикации разных станций сравниваются по отдельности (A-CROSS-STATION)."
+      ]
+    },
+    {
+      "id": "RUN-FILES:run-smoke:no-decisions",
+      "rules": [
+        "RUN-FILES",
+        "RUN-EXIT",
+        "R-PUBLISH",
+        "R-TRIGGER"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "*",
+      "after_line": 2,
+      "checkpoint": "2026-09-15T12:00:00Z",
+      "expect": [],
+      "why": [
+        "Обе машины на станции с первого сообщения, никто не едет к станции: расчётов рекомендации нет (R-TRIGGER), публикаций decision.v1 нет (R-PUBLISH). Пустой или отсутствующий файл decision.v1.jsonl — одно и то же (A-EMPTY-FILE, RUN-FILES)."
+      ]
+    }
+  ]
+}
