@@ -30,7 +30,7 @@ def cpu_count():
 
 
 def unshare_available(unshare_cmd):
-    """Работает ли `unshare -rn` (нужны user namespaces). Ошибка здесь — наша, не решения."""
+    """Работает ли `unshare -rn` (нужны user namespaces). Ошибка здесь на стороне prove, не решения."""
     try:
         r = subprocess.run([unshare_cmd, "-rn", "true"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
@@ -111,8 +111,8 @@ def _stderr_tail(workdir):
 
 
 def load_scenarios(scenarios_dir):
-    """[(папка, expected или None, ошибка или None)]. Битый expected.json — ошибка нашей
-    стороны: сценарий не проверяется, но остальные идут."""
+    """[(папка, expected или None, ошибка или None)]. Битый expected.json — ошибка стороны
+    prove: сценарий не проверяется, но остальные идут."""
     out = []
     for name in sorted(os.listdir(scenarios_dir)):
         d = os.path.join(scenarios_dir, name)
@@ -160,7 +160,7 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
             try:
                 results[i] = [{"id": c, "status": s, "detail": t, "scenario": name}
                               for c, s, t in compare_scenario(exp, os.path.join(d, "telemetry.jsonl"), workdir)]
-            except Exception as e:  # noqa: BLE001  ошибка сценария или нашего кода, не решения
+            except Exception as e:  # noqa: BLE001  ошибка сценария или кода prove, не решения
                 log(f"{name}: ошибка сравнения: {e!r}")
                 results[i] = _scenario_error(_ids(exp), f"{type(e).__name__}: {e}", name,
                                              WHY_SCENARIO_OR_PROVE)
@@ -188,12 +188,17 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     return flat
 
 
+def general_ids(name):
+    """Общие проверки каждого сценария: prove добавляет их сам, в expected.json их нет."""
+    return [f"T-AT:{name}:at-within-input", f"Q-START:{name}:no-overlap"]
+
+
 def _ids(exp):
-    return [c["id"] for c in exp["checks"]] + [f"T-AT:{exp['scenario']}:at-within-input"]
+    return [c["id"] for c in exp["checks"]] + general_ids(exp["scenario"])
 
 
 def _scenario_error(ids, text, name, why):
-    """Ошибка сценария или prove — наша сторона: решение не отклоняется."""
+    """Ошибка сценария или prove — сторона prove: решение не отклоняется."""
     return [{"id": i, "status": "pass", "scenario": name, "why": why,
              "detail": f"не проверено: ошибка сценария/prove: {text}"} for i in ids]
 
@@ -208,7 +213,7 @@ def _run_failed(exp, info):
     name = exp["scenario"]
     rid = f"RUN-EXIT:{name}"
     out = [{"id": rid, "status": "fail", "detail": info, "scenario": name}]
-    ids = [c["id"] for c in exp["checks"]] + [f"T-AT:{name}:at-within-input"]
+    ids = [c["id"] for c in exp["checks"]] + general_ids(name)
     out += [{"id": i, "status": "fail", "scenario": name, "detail": f"выход не сравнивался: {info}"}
             for i in ids]
     return out

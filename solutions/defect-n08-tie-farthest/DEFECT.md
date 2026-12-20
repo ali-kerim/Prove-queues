@@ -19,9 +19,9 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:21.049800700 +0300
-@@ -237,7 +237,7 @@
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
+@@ -242,7 +242,7 @@
                  if eta is None or eta < arrive:
                      release = free
              waits.append(0 if release is None else max(0, release - arrive))

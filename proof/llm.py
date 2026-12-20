@@ -199,7 +199,7 @@ def _copy_solution(solution, dest, skip):
 
     def ignore(d, names):
         out = [n for n in names if os.path.abspath(os.path.join(d, n)) == skip]
-        # DEFECT.md — наша разметка дефекта, подсказка для модели: в её копию не кладём (на любой глубине)
+        # DEFECT.md — разметка дефекта, подсказка для модели: в её копию не кладём (на любой глубине)
         if "DEFECT.md" in names:
             out.append("DEFECT.md")
         return out

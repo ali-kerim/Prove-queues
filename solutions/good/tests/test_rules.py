@@ -313,5 +313,22 @@ class ContractTests(unittest.TestCase):
                 self.assertIsNone(re.search(r"^\s*(import|from)\s+\S*kafka", f.read(), re.M | re.I), fn)
 
 
+class HandoverTests(unittest.TestCase):
+    def test_waiting_unit_starts_when_station_is_freed_not_when_it_arrived(self):
+        # A занимает S1, B приезжает на 10-й секунде и ждёт; A уезжает на 65-й секунде.
+        # До следующего сообщения B станция уже свободна, но начало обслуживания B —
+        # не раньше выхода A (а не её приезд на 10-й секунде).
+        r = Run().feed(msg("A", T0, at("S1", 10), 0), msg("B", T0 + 10, at("S1", 20), 0),
+                       msg("A", T0 + 30, at("S1", 10), 0), msg("B", T0 + 50, at("S1", 20), 0))
+        r.feed(msg("A", T0 + 65, at("S1", 200), 30))
+        for q in r.queues:  # в публикациях после выхода A старт B не раньше этого выхода
+            if q["station_uuid"] == "S1" and parse_iso(q["at"]) >= T0 + 65:
+                for e in q["queue"]:
+                    if e["unit_uuid"] == "B":
+                        self.assertGreaterEqual(parse_iso(e["service_start"]), T0 + 65, q)
+        b = [e for e in r.last("S1")["queue"] if e["unit_uuid"] == "B"][0]
+        self.assertEqual(parse_iso(b["service_start"]), T0 + 65)
+
+
 if __name__ == "__main__":
     unittest.main()

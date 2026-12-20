@@ -19,8 +19,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:20.614050400 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -183,7 +183,7 @@
          for u in self.units.values():
              if u.last_ts is None or u.uid == exclude or u.state == SERVING:

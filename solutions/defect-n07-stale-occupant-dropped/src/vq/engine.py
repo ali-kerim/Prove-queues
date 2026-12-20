@@ -192,10 +192,15 @@ class Engine:
             entries = []
             prev_free = None
             occupant, t, _ = self.occ[s]
-            if (occupant is not None and occupant != exclude and self._busy(s, now)
-                    and now - self.units[occupant].last_ts <= c.fresh_s):
-                prev_free = t + c.occupy_s
-                entries.append((occupant, None, t, prev_free, 0))
+            if occupant is not None and occupant != exclude:
+                if self._busy(s, now):
+                    if now - self.units[occupant].last_ts <= c.fresh_s:
+                        prev_free = t + c.occupy_s
+                        entries.append((occupant, None, t, prev_free, 0))
+                else:
+                    # Станция уже свободна, но ждущая машина ещё не заняла её (сообщения от неё
+                    # не было): начало обслуживания не раньше освобождения, а не её приезда.
+                    prev_free = self._free_time(s)
             for eta, uid in lst:
                 start = eta if prev_free is None else max(eta, prev_free)
                 prev_free = start + c.occupy_s

@@ -20,9 +20,9 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:21.256716600 +0300
-@@ -239,7 +239,7 @@
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
+@@ -244,7 +244,7 @@
              waits.append(0 if release is None else max(0, release - arrive))
          best = min(range(len(waits)), key=lambda s: (waits[s], s != u.own, d_st[s]))
          gain = waits[u.own] - waits[best]

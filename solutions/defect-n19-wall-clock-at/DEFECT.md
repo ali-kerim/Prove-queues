@@ -17,9 +17,9 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:23.522627200 +0300
-@@ -211,7 +211,7 @@
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
+@@ -216,7 +216,7 @@
              self.last_pub[s] = key
              sid = self.site.stations[s][0]
              out.append((TOPIC_QUEUE, sid, {

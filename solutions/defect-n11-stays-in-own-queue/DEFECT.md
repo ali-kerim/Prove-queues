@@ -21,8 +21,8 @@
 ## Дифф относительно `solutions/good`
 
 ```diff
---- good/src/vq/engine.py	2026-12-20 18:42:19.440219000 +0300
-+++ defect/src/vq/engine.py	2026-12-20 18:43:31.049428300 +0300
+--- good/src/vq/engine.py
++++ defect/src/vq/engine.py
 @@ -133,7 +133,7 @@
          # расчётный приезд
          v = self.c.speed_ms
@@ -32,7 +32,7 @@
              u.eta = round(ts + d_st[u.target] / v)
          elif u.state == WAITING:
              u.qst, u.eta = u.at, u.entry_ts
-@@ -242,7 +242,7 @@
+@@ -247,7 +247,7 @@
          if gain < self.c.min_gain_s:
              return (TOPIC_DECISION, u.uid, {**base, "result": "rejected", "reason": "no_gain"})
          u.target = best
