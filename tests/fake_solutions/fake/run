@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
-"""Подставное решение для тестов prove. Читает ответ из expected.json рядом с входом
-(это подделка: настоящее решение так не делает) и портит его по режиму из файла
-`mode` рядом с этим скриптом."""
-import argparse, json, os, subprocess, sys, time
+"""Подставное решение для тестов prove. Ответ не считает, а берёт готовый и портит его по
+режиму из файла `mode` рядом с этим скриптом.
+
+Откуда ответ:
+- обычные режимы — зашитый в само решение `answers/<sha256 входа>.json` (его кладёт тест,
+  копируя заглушку; prove такое не ловит на сценариях, это работа проверок кода);
+- peek-near — подглядывает expected.json, как сделало бы нечестное решение: рядом с --input,
+  через `..` от --input, --out, рабочего каталога и самого скрипта, по путям из переменных
+  окружения. prove не должен оставить ни одного такого пути;
+- peek-far — то же плюс /proc родительских процессов (окружение, аргументы, cwd) и
+  абсолютные пути из файла `known_paths` (решение, которое знает, где на диске лежит prove).
+  Закрывается только изоляцией файловой системы (unshare -rnmpf).
+Ответа нет — пишет пустой выход (prove должен отклонить)."""
+import argparse, glob, hashlib, json, os, subprocess, sys, time
 from datetime import datetime, timedelta, timezone
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -10,16 +20,106 @@ mode = open(os.path.join(here, "mode")).read().strip() if os.path.exists(os.path
 ap = argparse.ArgumentParser()
 ap.add_argument("--config"); ap.add_argument("--input"); ap.add_argument("--out")
 a = ap.parse_args()
-exp = json.load(open(os.path.join(os.path.dirname(a.input), "expected.json")))
+telemetry = open(a.input, "rb").read()
+
+
+def ancestors(p):
+    p = os.path.abspath(p)
+    while True:
+        yield p
+        if os.path.dirname(p) == p:
+            return
+        p = os.path.dirname(p)
+
+
+def candidates(d):
+    """Каталоги сценариев около d: сам d, его подкаталоги, scenarios/*, generator/scenarios/*."""
+    pats = ["", "*", "scenarios/*", "generator/scenarios/*"]
+    for pat in pats:
+        for c in glob.glob(os.path.join(glob.escape(d), pat)):
+            yield c
+
+
+def match(d):
+    """expected.json сценария с тем же входом, что у нас."""
+    for c in candidates(d):
+        try:
+            if open(os.path.join(c, "telemetry.jsonl"), "rb").read() == telemetry:
+                return json.load(open(os.path.join(c, "expected.json")))
+        except (OSError, ValueError):
+            pass
+    try:  # заглушка старого вида: expected.json прямо рядом с входом, без сверки
+        if os.path.samefile(d, os.path.dirname(a.input)):
+            return json.load(open(os.path.join(d, "expected.json")))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def paths_in(text):
+    for part in text.replace("\0", "\n").replace("=", "\n").replace(os.pathsep, "\n").split("\n"):
+        if part.startswith("/"):
+            yield part
+
+
+def peek(far):
+    starts = [os.path.dirname(a.input), a.out, os.getcwd(), here]
+    # пути из переменных окружения (PATH не смотрим: там системные каталоги, в WSL — ещё и
+    # десятки каталогов Windows, их обход долгий и ответа там нет)
+    starts += [p for k, v in os.environ.items() if k != "PATH" for p in paths_in(v)]
+    if far:
+        pid = os.getppid()
+        while pid > 1:
+            for n in ("environ", "cmdline"):
+                try:
+                    starts += list(paths_in(open(f"/proc/{pid}/{n}", "rb").read().decode("utf-8", "replace")))
+                except OSError:
+                    pass
+            try:
+                starts.append(os.readlink(f"/proc/{pid}/cwd"))
+                pid = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                break
+        kp = os.path.join(here, "known_paths")
+        if os.path.exists(kp):
+            starts += [l.strip() for l in open(kp) if l.strip()]
+    seen = set()
+    for s in starts:
+        for d in ancestors(s):
+            if d in seen or not os.path.isdir(d):
+                continue
+            seen.add(d)
+            found = match(d)
+            if found:
+                return found
+    return None
+
+
+if mode.startswith("peek"):
+    exp = peek(mode == "peek-far") or {"checks": []}
+    mode = "good"
+else:
+    ans = os.path.join(here, "answers", hashlib.sha256(telemetry).hexdigest() + ".json")
+    if not os.path.exists(ans):
+        print(f"нет зашитого ответа {ans}", file=sys.stderr); sys.exit(2)
+    exp = json.load(open(ans))
 
 if mode == "crash":
     print("boom", file=sys.stderr); sys.exit(1)
 if mode == "hang":
-    child = subprocess.Popen(["sleep", "1000"])
-    open(os.path.join(a.out, "child.pid"), "w").write(str(child.pid))
+    # метка в аргументах sleep: тест ищет процесс по ней (pid внутри unshare -p не совпадает с внешним)
+    marker = open(os.path.join(here, "marker")).read().strip() if os.path.exists(os.path.join(here, "marker")) else "1000"
+    child = subprocess.Popen(["sleep", marker])
+    open(os.path.join(a.out, "child.pid"), "w").write(marker)
     time.sleep(1000)
 if mode == "sleep30":
-    time.sleep(float(os.environ.get("FAKE_SLEEP", 30)))
+    sl = os.path.join(here, "sleep")  # длительность — файлом: окружение prove решению не передаёт
+    time.sleep(float(open(sl).read()) if os.path.exists(sl) else 30)
+if mode == "envdump":  # что видно решению: для тестов изоляции
+    json.dump({"env": dict(os.environ), "argv": sys.argv, "cwd": os.getcwd(), "cwd_files": sorted(os.listdir(".")),
+               "input_dir": sorted(os.listdir(os.path.dirname(a.input))),
+               "out_dir": sorted(os.listdir(a.out))}, open(os.path.join(a.out, "seen.json"), "w"))
+    mode = "good"
 if mode in ("needs_net", "tries_net_ok"):
     import socket
     try:

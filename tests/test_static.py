@@ -460,8 +460,11 @@ class Summary(StaticBase):
         self.assertIn("aaa-broken: ошибка сценария", text)
         self.assertIn("Проверки LLM (статические и углы): проверено 10, не проверено 0", text)
 
-    def test_copy_for_llm_is_made_before_run_touches_solution(self):
-        sol = self.solution("good")
+    def test_run_does_not_touch_solution_or_llm_copy(self):
+        # Раньше run работал прямо в каталоге решения и мусорил в нём; тест проверял, что копия
+        # для LLM снята до этого. Теперь run работает в своей копии: исходное решение и копия
+        # для LLM чистые, а мусор виден только в копии run (seen.json режима envdump).
+        sol = self.solution("envdump")
         os.rename(os.path.join(sol, "run"), os.path.join(sol, "run2"))
         with open(os.path.join(sol, "run"), "w") as f:
             f.write('#!/bin/sh\nd=$(dirname "$0")\ntouch "$d/marker.tmp"\nexec "$d/run2" "$@"\n')
@@ -469,7 +472,9 @@ class Summary(StaticBase):
         shutil.copytree(os.path.join(SOLUTIONS, "static_ok", "src"), os.path.join(sol, "src"))
         v = self.llm("static_ok", scenarios=self.scenarios(), sol=sol)
         self.assertAccept(v)
-        self.assertTrue(os.path.exists(os.path.join(sol, "marker.tmp")))  # run действительно мусорил
+        with open(os.path.join(self.out_dir, "work", "tz-example", "seen.json")) as f:
+            self.assertIn("marker.tmp", json.load(f)["cwd_files"])  # run действительно мусорил
+        self.assertFalse(os.path.exists(os.path.join(sol, "marker.tmp")))
         self.assertFalse(os.path.exists(os.path.join(self.out_dir, "work", "llm-solution", "marker.tmp")))
 
     def test_all_stages_broken_is_loud(self):
@@ -652,8 +657,8 @@ class Summary(StaticBase):
 
     def test_time_reason(self):
         s = self.scenarios(copies=4)
-        e = {"FAKE_SLEEP": "2", "PROVE_JOBS": "1", "PROVE_START_LIMIT": "3"}
-        v = self.llm("static_ok", scenarios=s, env=e, sol=self.solution("sleep30"))
+        e = {"PROVE_JOBS": "1", "PROVE_START_LIMIT": "3"}
+        v = self.llm("static_ok", scenarios=s, env=e, sol=self.solution("sleep30", sleep=2))
         self.assertAccept(v)
         self.assertIn("не хватило времени", self.summary())
 

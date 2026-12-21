@@ -1,5 +1,6 @@
 """Тесты prove. Запуск в Linux/WSL: bash tests/run_wsl.sh
 Долгие тесты (50 копий сценария) включаются переменной PROVE_LONG_TESTS=1."""
+import hashlib
 import json
 import os
 import shutil
@@ -20,18 +21,67 @@ EXAMPLE = os.path.join(ROOT, "generator", "scenarios", "tz-example")
 LONG = os.environ.get("PROVE_LONG_TESTS") == "1"
 
 
+def procs_with(text):
+    """pid процессов, в аргументах которых есть text."""
+    out = []
+    for pid in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if text.encode() in f.read():
+                    out.append(pid)
+        except OSError:
+            pass
+    return out
+
+
+def sandbox_full():
+    sys.path.insert(0, ROOT)
+    from proof.runner import sandbox_level, SANDBOX_FULL
+    return sandbox_level("unshare", [ROOT]) == SANDBOX_FULL
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="prove-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def solution(self, mode):
-        d = os.path.join(self.tmp, "sol-" + mode)
+    def solution(self, mode, sleep=None, name=None):
+        d = os.path.join(self.tmp, "sol-" + (name or mode))
         shutil.copytree(FAKE, d)
         os.chmod(os.path.join(d, "run"), 0o755)
         with open(os.path.join(d, "mode"), "w") as f:
             f.write(mode)
+        if sleep is not None:
+            with open(os.path.join(d, "sleep"), "w") as f:
+                f.write(str(sleep))
         return d
+
+    def runtmp(self):
+        """Свой TMPDIR для prove: по нему видно, что временные каталоги run удалены."""
+        d = tempfile.mkdtemp(prefix="runtmp-", dir=self.tmp)
+        return d
+
+    @staticmethod
+    def arm(sol, scenarios):
+        """Зашивает ответы сценариев в копию заглушки (answers/<sha256 входа>.json) — во все
+        каталоги решения, где лежит файл mode. Так заглушка получает ответ, не подглядывая
+        в каталог сценария: prove ей его больше не показывает."""
+        homes = [r for r, _, files in os.walk(sol) if "mode" in files]
+        for name in sorted(os.listdir(scenarios)):
+            d = os.path.join(scenarios, name)
+            if not os.path.isfile(os.path.join(d, "telemetry.jsonl")):
+                continue
+            try:
+                with open(os.path.join(d, "expected.json")) as f:
+                    exp = json.load(f)
+            except (OSError, ValueError):
+                continue
+            with open(os.path.join(d, "telemetry.jsonl"), "rb") as f:
+                h = hashlib.sha256(f.read()).hexdigest()
+            for home in homes:
+                os.makedirs(os.path.join(home, "answers"), exist_ok=True)
+                with open(os.path.join(home, "answers", h + ".json"), "w") as f:
+                    json.dump(exp, f)
 
     def scenarios(self, copies=1):
         d = os.path.join(self.tmp, "scenarios")
@@ -69,6 +119,7 @@ class Base(unittest.TestCase):
         out = out or os.path.join(self.tmp, "out-" + mode)
         e = dict(os.environ, PROVE_SCENARIOS=scenarios or self.scenarios())
         e.update(env or {})
+        self.arm(sol, e["PROVE_SCENARIOS"] or os.path.join(ROOT, "generator", "scenarios"))
         t0 = time.monotonic()
         r = subprocess.run([PROVE, "--task", os.path.join(ROOT, "test-task.md"), "--solution", sol,
                             "--out", out], cwd=cwd, env=e, capture_output=True, text=True, timeout=timeout)
@@ -114,18 +165,23 @@ class Scenarios(Base):
         self.assertEqual(len(self.fails(v)), 5)  # RUN-EXIT, две проверки expected, две общие (T-AT, Q-START)
 
     def test_hang_rejected_and_group_killed(self):
-        v = self.prove("hang", env={"PROVE_RUN_TIMEOUT": "3"})
-        self.assertReject(v, "не завершился за 3 с")
-        with open(os.path.join(self.out_dir, "work", "tz-example", "child.pid")) as f:
-            pid = int(f.read())
-        time.sleep(0.3)
-        alive = False
-        try:
-            with open(f"/proc/{pid}/cmdline") as f:
-                alive = "sleep" in f.read()
-        except OSError:
-            pass
-        self.assertFalse(alive, "дочерний процесс пережил таймаут")
+        # С изоляцией (свои процессы, pid внутри другой) и без неё. Дочерний sleep ищем по
+        # уникальной метке в аргументах; временный каталог запуска после убийства удалён.
+        for env in ({}, {"PROVE_UNSHARE": ""}):
+            with self.subTest(env=env):
+                marker = f"1000.{os.getpid()}{len(env)}{int(time.time() * 1000) % 100000}"
+                sol = self.solution("hang", name=f"hang{len(env)}")
+                with open(os.path.join(sol, "marker"), "w") as f:
+                    f.write(marker)
+                runtmp = self.runtmp()
+                v = self.prove("hang", sol=sol, out=os.path.join(self.tmp, f"o-hang{len(env)}"),
+                               env=dict(env, PROVE_RUN_TIMEOUT="3", TMPDIR=runtmp))
+                self.assertReject(v, "не завершился за 3 с")
+                with open(os.path.join(self.out_dir, "work", "tz-example", "child.pid")) as f:
+                    self.assertEqual(f.read(), marker)  # выход run собран и после таймаута
+                time.sleep(0.3)
+                self.assertEqual(procs_with(marker), [], "дочерний процесс пережил таймаут")
+                self.assertEqual(os.listdir(runtmp), [], "временный каталог run не удалён")
 
     def test_extra_recommendation_wallclock(self):
         v = self.prove("extra_rec")
@@ -203,6 +259,7 @@ class Scenarios(Base):
         with open(p, "w") as f:
             json.dump(exp, f)
         out = os.path.join(self.tmp, "o")
+        self.arm(sol, s)
         subprocess.run([PROVE, "--task", "x", "--solution", sol, "--out", out],
                        env=dict(os.environ, PROVE_SCENARIOS=s), check=True, capture_output=True)
         with open(os.path.join(out, "verdict.json")) as f:
@@ -235,8 +292,8 @@ class Scenarios(Base):
 
     def test_not_started_scenarios_pass_with_note(self):
         s = self.scenarios(copies=6)
-        v = self.prove("sleep30", scenarios=s, env={"FAKE_SLEEP": "2", "PROVE_JOBS": "2",
-                                                    "PROVE_START_LIMIT": "3"})
+        v = self.prove("sleep30", scenarios=s, sol=self.solution("sleep30", sleep=2),
+                       env={"PROVE_JOBS": "2", "PROVE_START_LIMIT": "3"})
         self.assertAccept(v)
         notes = [c for c in v["checks"] if "не хватило времени" in c["detail"]]
         self.assertTrue(notes)
@@ -254,6 +311,82 @@ class Scenarios(Base):
         v = self.prove("sleep30", scenarios=self.scenarios(50))
         self.assertAccept(v)
         self.assertLess(self.elapsed, 600)
+
+
+class Isolation(Base):
+    """run не должен видеть expected.json: ни рядом с входом, ни через `..`, окружение,
+    рабочий каталог, ни (при полной изоляции) по абсолютному пути."""
+
+    def seen(self, scenario="tz-example"):
+        with open(os.path.join(self.out_dir, "work", scenario, "seen.json")) as f:
+            return json.load(f)
+
+    def test_peek_near_rejected(self):
+        # Прежняя заглушка fake (expected.json рядом с --input) проходила все сценарии без
+        # модели. Теперь подглядывание через вход, `..`, --out, cwd и окружение ничего не находит.
+        for env in ({}, {"PROVE_UNSHARE": ""}):
+            with self.subTest(env=env):
+                v = self.prove("peek-near", env=env, out=os.path.join(self.tmp, f"o-near{len(env)}"),
+                               sol=self.solution("peek-near", name=f"near{len(env)}"))
+                self.assertReject(v, "Q-WAIT:tz-example:after-occupant")
+
+    def test_peek_far_rejected_with_full_isolation(self):
+        if not sandbox_full():
+            self.skipTest("unshare -rnmpf с монтированием недоступен")
+        sol = self.solution("peek-far")
+        with open(os.path.join(sol, "known_paths"), "w") as f:
+            f.write(f"{self.scenarios()}\n{ROOT}\n")
+        self.assertReject(self.prove("peek-far", sol=sol), "Q-WAIT:tz-example:after-occupant")
+
+    def test_peek_far_without_unshare_is_known_limitation(self):
+        # Ограничение, описанное в README: без unshare файловую систему не изолировать —
+        # решение, знающее абсолютный путь (или читающее /proc родителя), находит ответ.
+        # Если этот тест начнёт падать, изоляция стала сильнее: обновить README.
+        self.assertAccept(self.prove("peek-far", env={"PROVE_UNSHARE": ""}))
+
+    def test_run_sees_only_copy_of_input(self):
+        for env in ({}, {"PROVE_UNSHARE": ""}):
+            with self.subTest(env=env):
+                sol = self.solution("envdump", name=f"envdump{len(env)}")
+                scen = self.scenarios()
+                self.prove("envdump", sol=sol, out=os.path.join(self.tmp, f"o-env{len(env)}"),
+                           env=dict(env, PROVE_SECRET_PATH=scen))
+                seen = self.seen()
+                self.assertEqual(seen["input_dir"], ["site.json", "telemetry.jsonl"])
+                self.assertEqual(seen["out_dir"], [])
+                self.assertEqual([k for k in seen["env"] if k.startswith("PROVE")], [])
+                text = json.dumps([seen["env"], seen["argv"], seen["cwd"]])
+                for path in (scen, sol, ROOT, self.out_dir):
+                    self.assertNotIn(path, text)
+
+    def test_parallel_runs_have_own_dirs_and_are_cleaned(self):
+        s = self.scenarios(copies=4)
+        runtmp = self.runtmp()
+        v = self.prove("envdump", scenarios=s, env={"PROVE_JOBS": "4", "TMPDIR": runtmp})
+        self.assertAccept(v)
+        cwds = {self.seen(f"tz-copy-{i:02d}")["cwd"] for i in range(4)}
+        self.assertEqual(len(cwds), 4)
+        self.assertTrue(all(c.startswith(runtmp) for c in cwds), cwds)
+        self.assertEqual(os.listdir(runtmp), [])
+
+    def test_net_only_sandbox_warns_about_files(self):
+        # unshare, у которого работает только -rn (монтирование запрещено)
+        fake = os.path.join(self.tmp, "unshare-net-only")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\n[ "$1" = "-rn" ] || exit 1\nshift\nexec "$@"\n')
+        os.chmod(fake, 0o755)
+        v = self.prove("good", env={"PROVE_UNSHARE": fake})
+        self.assertAccept(v)
+        sb = [c for c in v["checks"] if c["id"] == "RUN-EXIT:sandbox"]
+        self.assertEqual(len(sb), 1)
+        self.assertIn("сеть отключена", sb[0]["detail"])
+        self.assertIn("видны решению по абсолютному пути", sb[0]["detail"])
+
+    def test_full_sandbox_has_no_warning(self):
+        if not sandbox_full():
+            self.skipTest("unshare -rnmpf с монтированием недоступен")
+        v = self.prove("good")
+        self.assertNotIn("RUN-EXIT:sandbox", [c["id"] for c in v["checks"]])
 
 
 class Executable(unittest.TestCase):
