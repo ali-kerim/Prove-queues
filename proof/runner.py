@@ -148,10 +148,29 @@ def _rmtree(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
+def _copy_file(src, dst):
+    """Копия одного обычного файла без перехода по ссылке (O_NOFOLLOW) и без зависания на
+    FIFO (O_NONBLOCK; тип проверяется уже по открытому дескриптору, так что подмена между
+    проверкой и открытием не помогает). Источник нечитаем или не обычный файл — False
+    (пропустить). Ошибки записи (нет места, нет прав) — наружу: это сторона prove."""
+    try:
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return False
+        with open(dst, "wb") as out:
+            shutil.copyfileobj(f, out)
+    os.chmod(dst, stat.S_IMODE(st.st_mode) | stat.S_IRUSR | stat.S_IWUSR)
+    return True
+
+
 def _copy_regular(src, dst, skip=(), links=False):
     """Копия дерева: только каталоги и обычные файлы, при links=True — и символьные ссылки
     как есть (в решении: .venv/bin/python — ссылка). FIFO, сокеты, устройства и нечитаемые
-    файлы пропускаются, а не роняют копирование."""
+    файлы источника пропускаются; ошибки записи в dst не глотаются."""
     os.makedirs(dst, exist_ok=True)
     try:
         names = os.listdir(src)
@@ -163,14 +182,18 @@ def _copy_regular(src, dst, skip=(), links=False):
             continue
         try:
             st = os.lstat(s)
-            if stat.S_ISDIR(st.st_mode):
-                _copy_regular(s, d, skip, links)
-            elif stat.S_ISREG(st.st_mode):
-                shutil.copy2(s, d)
-            elif stat.S_ISLNK(st.st_mode) and links:
-                os.symlink(os.readlink(s), d)
         except OSError:
-            pass
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            _copy_regular(s, d, skip, links)
+        elif stat.S_ISREG(st.st_mode):
+            _copy_file(s, d)
+        elif stat.S_ISLNK(st.st_mode) and links:
+            try:
+                target = os.readlink(s)
+            except OSError:
+                continue
+            os.symlink(target, d)
 
 
 def _kill_group(pid):
@@ -265,15 +288,20 @@ def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, lev
 
 def _collect(tmp, workdir):
     """Выход run и его stdout/stderr — из временного каталога в workdir (до удаления tmp).
-    Берутся только каталоги и обычные файлы: prove читает выход вне изоляции, поэтому по
-    ссылкам не идёт, а FIFO и нечитаемые файлы пропускает (их нет — значит, нет и выхода)."""
+    Временный каталог доступен решению на запись, поэтому ничему в нём не верим: --out
+    берётся, только если это настоящий каталог (не ссылка), внутри — только каталоги и
+    обычные файлы, файлы открываются без перехода по ссылке. prove читает выход вне
+    изоляции и по ссылкам не идёт; FIFO и нечитаемые файлы пропускает (нет файла — нет
+    выхода, это видно при сравнении). Ошибки записи в workdir — наружу (сторона prove)."""
+    out = os.path.join(tmp, "out")
     try:
-        _copy_regular(os.path.join(tmp, "out"), workdir)
-        for n in ("run.stdout", "run.stderr"):
-            if os.path.isfile(os.path.join(tmp, n)):
-                shutil.copyfile(os.path.join(tmp, n), os.path.join(workdir, n))
+        is_dir = stat.S_ISDIR(os.lstat(out).st_mode)
     except OSError:
-        pass
+        is_dir = False
+    if is_dir:
+        _copy_regular(out, workdir)
+    for n in ("run.stdout", "run.stderr"):
+        _copy_file(os.path.join(tmp, n), os.path.join(workdir, n))
 
 
 def _stderr_tail(workdir):
@@ -316,7 +344,9 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     # каталог сценариев, исходное решение и каталог результатов (копия для LLM).
     # Исходное решение не скрываем, а закрываем его копией (см. _HIDE_SCRIPT).
     hide = hidden_dirs(PROVE_ROOT, scenarios_dir, out_dir)
-    tmp_parent = _tmp_parent(hide)
+    # временные каталоги — ни внутри скрываемых, ни внутри решения (иначе общая копия
+    # решения копировала бы себя, а монтирование копии закрыло бы входные файлы run)
+    tmp_parent = _tmp_parent(hide + [os.path.realpath(solution)])
     level = sandbox_level(unshare_cmd, hide, solution, tmp_parent)
     if tmp_parent is None:  # временный каталог негде создать вне скрываемых: скрыть их нельзя
         tmp_parent, hide_failed = os.path.realpath(tempfile.gettempdir()), True
@@ -384,8 +414,8 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
 
     flat = [c for r in results for c in r]
     if unshare_cmd and level != SANDBOX_FULL:
-        what = ("временный каталог run можно создать только внутри каталога prove или "
-                "сценариев (TMPDIR): сеть отключена, но каталоги видны решению по абсолютному пути"
+        what = ("временный каталог run можно создать только внутри каталога prove, сценариев "
+                "или решения (TMPDIR): сеть отключена, но каталоги видны решению по абсолютному пути"
                 if hide_failed and level == SANDBOX_NET else
                 "unshare -rnmpf недоступен (монтирование в пространстве имён не сработало): сеть "
                 "отключена, но каталоги prove и сценариев видны решению по абсолютному пути"

@@ -401,6 +401,45 @@ class Isolation(Base):
         self.assertReject(v, "Q-WAIT:tz-example:after-occupant")
         self.assertNoProveError(v)
 
+    def test_out_dir_replaced_by_symlink_not_followed(self):
+        # Повторное ревью PR #47: run заменял сам --out (и run.stdout) ссылкой — prove вне
+        # изоляции копировал то, на что она указывает (с `ln -s /` — весь диск).
+        runtmp = self.runtmp()
+        v = self.prove("out-dirlink", env={"TMPDIR": runtmp})
+        self.assertReject(v, "Q-WAIT:tz-example:after-occupant")
+        self.assertNoProveError(v)
+        work = os.path.join(self.out_dir, "work", "tz-example")
+        self.assertFalse(set(os.listdir(work)) & {"run", "mode", "answers"}, os.listdir(work))
+        self.assertEqual(os.listdir(runtmp), [])
+
+    def test_copy_skips_unreadable_source_but_raises_on_write_error(self):
+        # Повторное ревью: ошибка записи (нет места, нет прав) — сторона prove, её не глотать;
+        # нечитаемый файл источника — пропустить.
+        from proof.runner import _copy_regular
+        src = os.path.join(self.tmp, "src")
+        os.makedirs(src)
+        for n in ("ok", "locked"):
+            with open(os.path.join(src, n), "w") as f:
+                f.write(n)
+        os.chmod(os.path.join(src, "locked"), 0)
+        dst = os.path.join(self.tmp, "dst")
+        _copy_regular(src, dst)
+        self.assertEqual(os.listdir(dst), ["ok"])
+        ro = os.path.join(self.tmp, "ro")
+        os.makedirs(ro)
+        os.chmod(ro, 0o500)
+        self.addCleanup(os.chmod, ro, 0o700)
+        with self.assertRaises(OSError):  # каталог есть, а файл в него не записать
+            _copy_regular(src, ro)
+
+    def test_tmpdir_inside_solution(self):
+        # Повторное ревью: TMPDIR внутри решения — общая копия решения копировала себя саму
+        sol = self.solution("good")
+        td = os.path.join(sol, "tmp")
+        os.makedirs(td)
+        self.assertAccept(self.prove("good", sol=sol, env={"TMPDIR": td}))
+        self.assertEqual(os.listdir(td), [])
+
     def test_special_file_in_solution_skipped(self):
         # Находка 3: FIFO в решении ронял копирование решения
         sol = self.solution("good")

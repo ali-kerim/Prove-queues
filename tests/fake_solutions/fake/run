@@ -136,7 +136,7 @@ if mode == "envdump":  # что видно решению: для тестов �
                "out_dir": sorted(os.listdir(a.out))}, open(os.path.join(a.out, "seen.json"), "w"))
     mode = "good"
 post = None  # что сделать с --out после записи выхода (режимы out-*)
-if mode in ("out-fifo", "out-symlink", "out-locked"):
+if mode in ("out-fifo", "out-symlink", "out-locked", "out-dirlink"):
     post, mode = mode, "good"
 if mode in ("needs_net", "tries_net_ok"):
     import socket
@@ -213,6 +213,14 @@ if post == "out-symlink":  # выход ссылкой на файл вне --ou
     target = os.path.join(here, "queue-elsewhere.jsonl")
     os.replace(q, target)
     os.symlink(target, q)
+if post == "out-dirlink":  # сам --out и run.stdout — ссылки: prove не должен по ним идти
+    import shutil
+    shutil.rmtree(a.out)
+    os.symlink(here, a.out)
+    so = os.path.join(os.path.dirname(a.out), "run.stdout")
+    if os.path.lexists(so):
+        os.remove(so)
+    os.symlink(os.path.join(here, "mode"), so)
 if post == "out-locked":  # нечитаемые файл и каталог: пропустить и всё равно удалить
     open(os.path.join(a.out, "secret"), "w").write("x")
     os.makedirs(os.path.join(a.out, "locked", "sub"))
