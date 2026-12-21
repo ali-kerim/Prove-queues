@@ -136,7 +136,10 @@ if mode == "envdump":  # что видно решению: для тестов �
                "out_dir": sorted(os.listdir(a.out))}, open(os.path.join(a.out, "seen.json"), "w"))
     mode = "good"
 post = None  # что сделать с --out после записи выхода (режимы out-*)
-if mode in ("out-fifo", "out-symlink", "out-locked", "out-dirlink"):
+if mode == "out-collide":  # занять имя лога prove каталогом и упасть: должен быть RUN-EXIT
+    os.makedirs(os.path.join(a.out, "run.stderr"))
+    sys.exit(1)
+if mode in ("out-fifo", "out-symlink", "out-locked", "out-dirlink", "out-huge"):
     post, mode = mode, "good"
 if mode in ("needs_net", "tries_net_ok"):
     import socket
@@ -221,6 +224,9 @@ if post == "out-dirlink":  # сам --out и run.stdout — ссылки: prove 
     if os.path.lexists(so):
         os.remove(so)
     os.symlink(os.path.join(here, "mode"), so)
+if post == "out-huge":  # разреженный файл на 1 ГБ: места не занимает, но копировать нельзя
+    with open(os.path.join(a.out, "huge"), "wb") as f:
+        f.truncate(1 << 30)
 if post == "out-locked":  # нечитаемые файл и каталог: пропустить и всё равно удалить
     open(os.path.join(a.out, "secret"), "w").write("x")
     os.makedirs(os.path.join(a.out, "locked", "sub"))

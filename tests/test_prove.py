@@ -432,6 +432,67 @@ class Isolation(Base):
         with self.assertRaises(OSError):  # каталог есть, а файл в него не записать
             _copy_regular(src, ro)
 
+    def test_collect_error_does_not_mask_run_failure(self):
+        # Третье ревью PR #47: run занимал имя лога (mkdir out/run.stderr) и падал — ошибка
+        # сбора выхода перебивала RUN-EXIT, и сбой решения выглядел ошибкой prove.
+        runtmp = self.runtmp()
+        v = self.prove("out-collide", env={"TMPDIR": runtmp})
+        self.assertReject(v, "RUN-EXIT:tz-example", "кодом 1")
+        self.assertNoProveError(v)
+        self.assertEqual(os.listdir(runtmp), [])
+
+    def test_huge_output_is_solution_failure(self):
+        # разреженный файл на 1 ГБ в выходе: prove не копирует его, а отклоняет решение
+        runtmp = self.runtmp()
+        t0 = time.monotonic()
+        v = self.prove("out-huge", env={"TMPDIR": runtmp})
+        self.assertLess(time.monotonic() - t0, 60)
+        self.assertReject(v, "RUN-EXIT:tz-example", "выход run больше")
+        self.assertNoProveError(v)
+        self.assertEqual(os.listdir(runtmp), [])
+
+    def test_output_write_errors_split_by_cause(self):
+        # ошибка записи из-за имени (EINVAL, например «a:b» на /mnt/<диск>) — файл пропускается;
+        # нет места (ENOSPC) — ошибка prove (исключение наружу)
+        import errno
+        from unittest import mock
+        from proof import runner
+        tmp = os.path.join(self.tmp, "t")
+        os.makedirs(os.path.join(tmp, "out"))
+        for n in ("good.jsonl", "a:b"):
+            with open(os.path.join(tmp, "out", n), "w") as f:
+                f.write("x")
+        real = runner._copy_file
+
+        def fake(src, dst, limit=None, code=errno.EINVAL):
+            if src.endswith("a:b"):
+                raise OSError(code, "test")
+            return real(src, dst, limit)
+        work = os.path.join(self.tmp, "w1")
+        os.makedirs(work)
+        with mock.patch.object(runner, "_copy_file", fake):
+            self.assertIsNone(runner._collect(tmp, work))
+        self.assertEqual(os.listdir(work), ["good.jsonl"])
+        work = os.path.join(self.tmp, "w2")
+        os.makedirs(work)
+        with mock.patch.object(runner, "_copy_file",
+                               lambda s, d, limit=None: fake(s, d, limit, errno.ENOSPC)):
+            with self.assertRaises(OSError):
+                runner._collect(tmp, work)
+
+    def test_copy_keeps_mtime(self):
+        # третье ревью: без mtime кэш __pycache__ в копии решения недействителен
+        from proof.runner import _copy_regular
+        src = os.path.join(self.tmp, "m")
+        os.makedirs(src)
+        p = os.path.join(src, "mod.py")
+        with open(p, "w") as f:
+            f.write("x = 1\n")
+        os.utime(p, ns=(1_000_000_000_000_000_000, 1_000_000_000_000_000_000))
+        _copy_regular(src, os.path.join(self.tmp, "m2"))
+        self.assertEqual(os.stat(os.path.join(self.tmp, "m2", "mod.py")).st_mtime_ns,
+                         1_000_000_000_000_000_000)
+
     def test_tmpdir_inside_solution(self):
         # Повторное ревью: TMPDIR внутри решения — общая копия решения копировала себя саму
         sol = self.solution("good")

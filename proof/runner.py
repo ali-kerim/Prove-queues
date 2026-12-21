@@ -1,6 +1,7 @@
 """Прогон решения на сценариях: изоляция (копия входа, сеть, скрытые каталоги prove и
 сценариев), группа процессов, таймаут, параллельность по числу ядер и общий лимит времени."""
 
+import errno
 import json
 import os
 import shutil
@@ -148,23 +149,33 @@ def _rmtree(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
-def _copy_file(src, dst):
+def _copy_file(src, dst, limit=None):
     """Копия одного обычного файла без перехода по ссылке (O_NOFOLLOW) и без зависания на
     FIFO (O_NONBLOCK; тип проверяется уже по открытому дескриптору, так что подмена между
-    проверкой и открытием не помогает). Источник нечитаем или не обычный файл — False
-    (пропустить). Ошибки записи (нет места, нет прав) — наружу: это сторона prove."""
+    проверкой и открытием не помогает). Время изменения сохраняется (кэш __pycache__ копии
+    решения остаётся действительным). limit — не больше стольких байт (хвост отбрасывается).
+    Источник нечитаем или не обычный файл — None (пропустить), иначе число байт.
+    Ошибки записи — наружу."""
     try:
         fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
-        return False
+        return None
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            return False
+            return None
+        size = st.st_size if limit is None else min(st.st_size, limit)
         with open(dst, "wb") as out:
-            shutil.copyfileobj(f, out)
+            left = size
+            while left > 0:
+                chunk = f.read(min(left, 1 << 20))
+                if not chunk:
+                    break
+                out.write(chunk)
+                left -= len(chunk)
     os.chmod(dst, stat.S_IMODE(st.st_mode) | stat.S_IRUSR | stat.S_IWUSR)
-    return True
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return size
 
 
 def _copy_regular(src, dst, skip=(), links=False):
@@ -241,11 +252,24 @@ def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd=None, lev
     os.makedirs(workdir)
     tmp = tempfile.mkdtemp(prefix="prove-run-", dir=tmp_parent or _tmp_parent(hide))
     try:
+        result = None
         try:
-            return _run_isolated(solution, source or solution, scenario_dir, tmp, timeout,
-                                 unshare_cmd, level, hide)
+            result = _run_isolated(solution, source or solution, scenario_dir, tmp, timeout,
+                                   unshare_cmd, level, hide)
         finally:
-            _collect(tmp, workdir)
+            # Сбор выхода не перебивает результат run: если run упал или завис, это неудача
+            # решения, что бы ни случилось при сборе. Ошибка prove важна, только когда run
+            # отработал (или сам запуск сорвался с исключением — тогда оно и уходит наружу).
+            try:
+                problem = _collect(tmp, workdir)
+            except OSError:
+                if result is not None and result[0] != "ok":
+                    problem = None
+                else:
+                    raise
+        if problem and result[0] == "ok":
+            return "exit", problem
+        return result
     finally:
         _rmtree(tmp)
 
@@ -286,22 +310,63 @@ def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, lev
     return "ok", ""
 
 
+# Выход run (queue.v1.jsonl и т. п.) — небольшие файлы; больше этого prove не копирует, а
+# считает неудачей решения. Логи run копируются не больше LOG_LIMIT_BYTES.
+OUT_LIMIT_BYTES = 256 << 20
+LOG_LIMIT_BYTES = 1 << 20
+_LOGS = ("run.stdout", "run.stderr")
+# Ошибки записи, за которые отвечает prove (диск результатов), а не решение.
+_PROVE_WRITE_ERRORS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EIO, errno.EACCES,
+                       errno.EPERM}
+
+
 def _collect(tmp, workdir):
     """Выход run и его stdout/stderr — из временного каталога в workdir (до удаления tmp).
+    Возвращает None или текст неудачи решения (выход больше OUT_LIMIT_BYTES).
+
     Временный каталог доступен решению на запись, поэтому ничему в нём не верим: --out
     берётся, только если это настоящий каталог (не ссылка), внутри — только каталоги и
-    обычные файлы, файлы открываются без перехода по ссылке. prove читает выход вне
-    изоляции и по ссылкам не идёт; FIFO и нечитаемые файлы пропускает (нет файла — нет
-    выхода, это видно при сравнении). Ошибки записи в workdir — наружу (сторона prove)."""
+    обычные файлы, файлы открываются без перехода по ссылке. FIFO и нечитаемые файлы
+    пропускаются (нет файла — нет выхода, это видно при сравнении). Имена логов prove в
+    выходе заняты логами. Файл, который нельзя записать из-за имени (например, «a:b» на
+    /mnt/<диск>), пропускается; нет места и подобное — исключение (сторона prove)."""
+    for n in _LOGS:
+        _copy_file(os.path.join(tmp, n), os.path.join(workdir, n), LOG_LIMIT_BYTES)
     out = os.path.join(tmp, "out")
     try:
-        is_dir = stat.S_ISDIR(os.lstat(out).st_mode)
+        if not stat.S_ISDIR(os.lstat(out).st_mode):
+            return None
     except OSError:
-        is_dir = False
-    if is_dir:
-        _copy_regular(out, workdir)
-    for n in ("run.stdout", "run.stderr"):
-        _copy_file(os.path.join(tmp, n), os.path.join(workdir, n))
+        return None
+    total = 0
+    stack = [(out, workdir)]
+    while stack:
+        src, dst = stack.pop()
+        try:
+            names = sorted(os.listdir(src))
+        except OSError:
+            continue
+        for n in names:
+            if src == out and n in _LOGS:
+                continue
+            s, d = os.path.join(src, n), os.path.join(dst, n)
+            try:
+                st = os.lstat(s)
+            except OSError:
+                continue
+            try:
+                if stat.S_ISDIR(st.st_mode):
+                    os.mkdir(d)
+                    stack.append((s, d))
+                elif stat.S_ISREG(st.st_mode):
+                    total += st.st_size
+                    if total > OUT_LIMIT_BYTES:
+                        return f"выход run больше {OUT_LIMIT_BYTES >> 20} МБ (файл {n})"
+                    _copy_file(s, d, OUT_LIMIT_BYTES)
+            except OSError as e:
+                if e.errno in _PROVE_WRITE_ERRORS:
+                    raise
+    return None
 
 
 def _stderr_tail(workdir):
