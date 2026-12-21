@@ -44,6 +44,24 @@ def _read_lines(path):
         return [ln[:-1] if ln.endswith("\r") else ln for ln in f.read().split("\n")]
 
 
+# Предел вложенности записи выхода. Корректная запись — глубина 3 (объект, список очереди, элемент);
+# глубже 64 — дефект выхода. Без предела запись чуть мельче стека разборщика проходила json.loads
+# и роняла дальше repr/сравнение (RecursionError): все проверки сценария становились «не проверено».
+MAX_DEPTH = 64
+
+
+def _too_deep(obj, limit=MAX_DEPTH):
+    """Глубже limit? Обход стеком, без рекурсии."""
+    stack = [(obj, 1)]
+    while stack:
+        v, d = stack.pop()
+        if isinstance(v, (dict, list)):
+            if d > limit:
+                return True
+            stack.extend((x, d + 1) for x in (v.values() if isinstance(v, dict) else v))
+    return False
+
+
 def read_jsonl(path):
     """(записи, ошибки). Нет файла — пусто (A-EMPTY-FILE). Пустые строки пропускаются."""
     records, errors = [], []
@@ -68,6 +86,9 @@ def read_jsonl(path):
             continue
         if not isinstance(obj, dict):
             errors.append(f"строка {n} не объект JSON: {line[:80]!r}")
+            continue
+        if _too_deep(obj):
+            errors.append(f"строка {n}: слишком глубокая вложенность JSON (больше {MAX_DEPTH}): {line[:80]!r}")
             continue
         records.append(obj)
     return records, errors
