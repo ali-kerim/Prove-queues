@@ -117,6 +117,11 @@
       "detail": "очередь S1 на 2026-09-15T12:01:04Z совпала (2 записей, допуск 2.0 с)"
     },
     {
+      "id": "Q-START:oc-wait-handover:release",
+      "status": "pass",
+      "detail": "очередь S1 на 2026-09-15T12:01:05Z совпала (2 записей, допуск 3.99 с)"
+    },
+    {
       "id": "OC-FREE-EXIT:oc-wait-handover:handover",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:01:06Z совпала (2 записей, допуск 3.99 с)"
@@ -188,6 +193,21 @@
     },
     {
       "id": "Q-START:p-on-change:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
+      "id": "Q-HORIZON:q-horizon-1794:inside-6s",
+      "status": "pass",
+      "detail": "очередь S1 на 2026-09-15T12:00:00Z совпала (1 записей, допуск 5.59 с)"
+    },
+    {
+      "id": "T-AT:q-horizon-1794:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:q-horizon-1794:no-overlap",
       "status": "pass",
       "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
@@ -277,6 +297,46 @@
       "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
+      "id": "R-GAIN:r-move-next-fix:recommended",
+      "status": "pass",
+      "detail": "decision.v1 до 2026-09-15T12:05:01Z совпали (1 публикаций)"
+    },
+    {
+      "id": "R-MOVE:r-move-next-fix:still-in-recommended",
+      "status": "pass",
+      "detail": "очередь S2 на 2026-09-15T12:05:01Z совпала (2 записей, допуск 2.29 с)"
+    },
+    {
+      "id": "R-MOVE:r-move-next-fix:still-not-in-own",
+      "status": "pass",
+      "detail": "очередь S1 на 2026-09-15T12:05:01Z совпала (1 записей, допуск 2.0 с)"
+    },
+    {
+      "id": "T-AT:r-move-next-fix:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-move-next-fix:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
+      "id": "R-GAIN:r-no-gain-57:rejected-3s-below",
+      "status": "pass",
+      "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
+    },
+    {
+      "id": "T-AT:r-no-gain-57:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-no-gain-57:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "R-GAIN:r-no-gain-below-60:rejected",
       "status": "pass",
       "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
@@ -313,6 +373,36 @@
     },
     {
       "id": "Q-START:r-once-per-ride:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
+      "id": "R-STALE:r-stale-31:rejected-31s",
+      "status": "pass",
+      "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
+    },
+    {
+      "id": "T-AT:r-stale-31:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-stale-31:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
+      "id": "R-STALE:r-stale-33:rejected-33s",
+      "status": "pass",
+      "detail": "decision.v1 до 2026-09-15T12:05:00Z совпали (1 публикаций)"
+    },
+    {
+      "id": "T-AT:r-stale-33:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:r-stale-33:no-overlap",
       "status": "pass",
       "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
@@ -422,6 +512,31 @@
       "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
     },
     {
+      "id": "P-ON-CHANGE:st-dist-lon:s4-occupant",
+      "status": "pass",
+      "detail": "очередь S4 на 2026-09-15T12:00:09Z совпала (1 записей, допуск 2.0 с)"
+    },
+    {
+      "id": "ST-DIST:st-dist-lon:east-of-s4",
+      "status": "pass",
+      "detail": "очередь S4 на 2026-09-15T12:00:10Z совпала (2 записей, допуск 3.0 с)"
+    },
+    {
+      "id": "R-TRIGGER:st-dist-lon:far-no-decision",
+      "status": "pass",
+      "detail": "decision.v1 до 2026-09-15T12:00:10Z совпали (0 публикаций)"
+    },
+    {
+      "id": "T-AT:st-dist-lon:at-within-input",
+      "status": "pass",
+      "detail": "at всех публикаций не позже наибольшего ts входа"
+    },
+    {
+      "id": "Q-START:st-dist-lon:no-overlap",
+      "status": "pass",
+      "detail": "начало обслуживания нигде не раньше освобождения станции прежней машиной"
+    },
+    {
       "id": "ST-SPEED:st-speed-eta:eta-by-k-speed",
       "status": "pass",
       "detail": "очередь S1 на 2026-09-15T12:00:00Z совпала (3 записей, допуск 2.42 с)"
@@ -519,52 +634,52 @@
     {
       "id": "SV-PYTHON:static",
       "status": "pass",
-      "detail": "Весь код src/vq на Python."
+      "detail": "Весь код src/ на Python."
     },
     {
       "id": "SV-KAFKA-IN:static",
       "status": "pass",
-      "detail": "src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]) с IN_TOPIC=telemetry.v1."
+      "detail": "src/vq/service.py:129 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."
     },
     {
       "id": "SV-STREAM:static",
       "status": "pass",
-      "detail": "src/vq/service.py:82 — while True, выход только по KeyboardInterrupt."
+      "detail": "src/vq/service.py:132 — while True, выход только по KeyboardInterrupt."
     },
     {
       "id": "SV-KAFKA-OUT:static",
       "status": "pass",
-      "detail": "service.py:101-103 публикует через producer.produce; engine.py:218 queue.v1 с ключом sid (станция), engine.py:233 decision.v1 с ключом u.uid."
+      "detail": "engine.py формирует queue.v1 с ключом station_uuid и decision.v1 с ключом unit_uuid; service.py:152 публикует через producer.produce."
     },
     {
       "id": "SV-PROCESSOR:static",
       "status": "pass",
-      "detail": "service.py:64 задан group.id, есть main() и запуск python -m vq.service."
+      "detail": "service.py задаёт group.id и имеет main() с запуском python -m vq.service."
     },
     {
       "id": "SV-SAME-PATH:static",
       "status": "pass",
-      "detail": "run -> runner.run_file (runner.py:143) и консьюмер (service.py:92) вызывают один Engine.handle_raw."
+      "detail": "run → runner.run_file → engine.handle_raw, тот же вызов, что в service.py:142."
     },
     {
       "id": "T-EVENT:static",
       "status": "pass",
-      "detail": "В engine.py модуль time используется только для форматирования iso(ts) через gmtime; now берётся из ts сообщений (engine.py:96). Часов компьютера нет."
+      "detail": "Время берётся из ts сообщений (self.now = max ts); модуль time используется только для форматирования iso(), часы компьютера не читаются."
     },
     {
       "id": "angle-delivery.md:commit-before-processing",
       "status": "pass",
-      "detail": "service.py:104-111 — producer.flush(), затем ручной синхронный commit после обработки пачки; автокоммит выключен."
+      "detail": "service.py:159 — commit после обработки и producer.flush(), автокоммит выключен."
     },
     {
       "id": "angle-restart.md:state-lost",
       "status": "pass",
-      "detail": "Состояние сохраняется в снимок (service.py:36-42, загрузка на 53-57), без снимка чтение с начала топика (service.py:76)."
+      "detail": "Состояние сохраняется в снимок (service.py:86, загрузка на :103) и восстанавливается; при отсутствии снимка чтение с начала."
     },
     {
       "id": "angle-stream.md:json-crash",
       "status": "pass",
-      "detail": "engine.py:80-83 json.loads в try/except (ValueError, TypeError), а service.py:91-96 дополнительно ловит Exception; цикл продолжается."
+      "detail": "engine.py:79 — json.loads в try/except, плюс обработка в service.py:141 обёрнута в try/except Exception."
     }
   ]
 }
