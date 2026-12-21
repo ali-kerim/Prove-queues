@@ -2,7 +2,7 @@
 
 Папки этой директории пишет генератор (`python3 -m generator.gen`), описания — в `generator/gen/definitions.py` и модулях рядом. Формат — [`generator/FORMAT.md`](../FORMAT.md), правила — [`rules/spec.md`](../../rules/spec.md).
 
-Всего 31 сценарий: `tz-example` (пример из ТЗ, ответ дан в самом ТЗ), 19 на `ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-*`, `RUN-*` и 11 на `R-*`, `P-*`.
+Всего 32 сценария: `tz-example` (пример из ТЗ, ответ дан в самом ТЗ), 19 на `ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-*`, `RUN-*` и 12 на `R-*`, `P-*`.
 
 ## Состояние, занятие, очередь, время, дубли (`ST-*`, `OC-*`, `Q-*`, `T-*`, `DD-*`, `IN-BAD-LINE`, `RUN-*`)
 
@@ -97,11 +97,12 @@
 | `r-once-per-ride` | машина едет к свободной `S1`, ближе 1500 м шлёт 80 сообщений, занимает станцию, ездит через разгрузку и снова едет к `S1` | `R-TRIGGER`, `R-ONCE`, `R-GAIN`, `R-PUBLISH` | один расчёт за заезд; после станции — второй (два `no_gain`) |
 | `r-stale-telemetry` | расчёт вызывает сообщение, опоздавшее на 40 с | `R-STALE`, `R-TRIGGER`, `R-PUBLISH` | `rejected`, `stale_telemetry` (без опоздания была бы рекомендация) |
 | `r-stale-33` | как `r-stale-telemetry`, опоздание 33 с | `R-STALE` | `rejected`, `stale_telemetry`: порог 30 с, а не 35 с |
+| `r-stale-31` | как `r-stale-telemetry`, опоздание 31 с | `R-STALE` | `rejected`, `stale_telemetry`: на секунду больше порога 30 с |
 | `r-no-gain-57` | как `r-gain-exact-60`, `S2` занята до X+171 | `R-GAIN`, `A-THRESHOLD` | выигрыш 57 с, от формулы не зависит: `rejected`, `no_gain` (порог 60 с, а не 55 с) |
 | `r-move-next-fix` | как `r-gain-exact-60`, `S2` занята до X+150; после рекомендации машина присылает ещё одно сообщение | `R-MOVE`, `R-GAIN` | после следующего сообщения машина всё ещё в очереди `S2` и не в очереди `S1` |
 | `p-on-change` | очередь `S1`: сначала сдвигается время приезда (машина едет медленнее расчётной скорости), потом приходит машина и встаёт впереди | `P-ON-CHANGE` | три контрольные точки: последняя публикация `S1` актуальна на каждой |
 | `p-no-repeat` | `S1` (занявшая и ждущая) и `S3` (занявшая) стоят две минуты, сообщения каждую секунду | `P-NO-REPEAT`, `P-ON-CHANGE` | вид проверки `no_repeat`: подряд одинаковых очередей нет (точное сравнение, `at` не в счёт); плюс `queue` `S1` |
 
-Каждое правило каталога с отметкой `S` в этой части покрыто: `R-TRIGGER` — все `r-*`, кроме `r-stale-telemetry` и `r-stale-33`, где он вместе с `R-STALE`; `R-WAIT` — `r-gain-exact-60`, `r-wait-last-before-us`; `R-CHOOSE` — `r-tie-nearest`; `R-GAIN` — `r-gain-exact-60`, `r-no-gain-below-60`, `r-no-gain-57`; `R-MOVE` — `r-gain-exact-60`, `r-tie-nearest`, `r-move-next-fix`; `R-ONCE` — `r-once-per-ride`; `R-STALE` — `r-stale-telemetry`, `r-stale-33`; `R-PUBLISH` — все решения (число публикаций сравнивается); `P-ON-CHANGE` — `p-on-change`, `p-no-repeat`; `P-NO-REPEAT` — `p-no-repeat`.
+Каждое правило каталога с отметкой `S` в этой части покрыто: `R-TRIGGER` — все `r-*`, кроме `r-stale-telemetry`, `r-stale-33` и `r-stale-31`, где он вместе с `R-STALE`; `R-WAIT` — `r-gain-exact-60`, `r-wait-last-before-us`; `R-CHOOSE` — `r-tie-nearest`; `R-GAIN` — `r-gain-exact-60`, `r-no-gain-below-60`, `r-no-gain-57`; `R-MOVE` — `r-gain-exact-60`, `r-tie-nearest`, `r-move-next-fix`; `R-ONCE` — `r-once-per-ride`; `R-STALE` — `r-stale-telemetry`, `r-stale-33`, `r-stale-31`; `R-PUBLISH` — все решения (число публикаций сравнивается); `P-ON-CHANGE` — `p-on-change`, `p-no-repeat`; `P-NO-REPEAT` — `p-no-repeat`.
 
 Не проверяется: «своя при равенстве» (выигрыш 0 при любом выборе, выход один — `no_gain`) и два прочтения в `A-STALE-PRIORITY` (отказ по устаревшему сообщению не сочетается в одном сценарии с `no_gain`).

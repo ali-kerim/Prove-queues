@@ -61,6 +61,11 @@ def read_jsonl(path):
         except ValueError:
             errors.append(f"строка {n} не JSON: {line[:80]!r}")
             continue
+        except RecursionError:
+            # Вложенность сверх стека разборщика ([[[…]]] глубиной 100 000): это дефект выхода решения,
+            # а не ошибка prove; иначе одна такая строка снимала бы все сценарии в «не проверено».
+            errors.append(f"строка {n}: слишком глубокая вложенность JSON: {line[:80]!r}")
+            continue
         if not isinstance(obj, dict):
             errors.append(f"строка {n} не объект JSON: {line[:80]!r}")
             continue

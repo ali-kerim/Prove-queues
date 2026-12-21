@@ -35,7 +35,7 @@ sys.path.insert(0, HERE)
 from proof.llm import (attempt_dir, budget_limit, prepare_llm, run_llm, spent_usd,  # noqa: E402
                        with_budget)
 from proof.runner import run_scenarios  # noqa: E402
-from proof.summary import build_summary, has_evidence, llm_gaps, merge_llm, reason  # noqa: E402
+from proof.summary import build_summary, has_evidence, llm_gaps, merge_llm, reason, scenarios_unchecked  # noqa: E402
 
 TOTAL_BUDGET_S = 600  # ТЗ: 10 минут на весь запуск, сценарии и LLM вместе
 # Новые сценарии не стартуют после этого момента: запущенный последним укладывается
@@ -162,6 +162,11 @@ def main(argv=None):
         whys = sorted({reason(c["why"]) for c in checks if c.get("why")})
         checks.append({"id": "PROVE-COMPLETE:no-evidence", "status": "fail",
                        "detail": "не выполнено ни одной проверки" + (": " + ", ".join(whys) if whys else "")})
+    elif scenarios_unchecked(checks):
+        # Сценарии были, но не выполнен ни один: ответ LLM не заменяет проверку поведения.
+        whys = sorted({reason(c["why"]) for c in checks if c.get("why") and not c.get("llm")})
+        checks.append({"id": "PROVE-COMPLETE:no-scenarios", "status": "fail",
+                       "detail": "не выполнен ни один сценарий" + (": " + ", ".join(whys) if whys else "")})
     verdict = build_verdict(checks)
     write_atomic(os.path.join(out, "verdict.json"),
                  json.dumps(verdict, ensure_ascii=False, indent=2))

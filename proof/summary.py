@@ -1,7 +1,8 @@
 """Сводка запуска: сколько проверено, сколько «не проверено» и почему. Нужна, чтобы
 сбой всего этапа не прошёл незамеченным. Частичный пропуск не отказывает решению
 (ложное отклонение корректного решения хуже), но сводка и stderr его показывают;
-если не выполнено вообще ничего, prove отклоняет решение (PROVE-COMPLETE)."""
+если не выполнено вообще ничего или сценарии были, но не выполнен ни один, prove отклоняет
+решение (PROVE-COMPLETE)."""
 
 WHY_TEXT = {
     "time": "не хватило времени",
@@ -26,6 +27,15 @@ def is_evidence(c):
 
 def has_evidence(checks):
     return any(is_evidence(c) for c in checks)
+
+
+def scenarios_unchecked(checks):
+    """Сценарные проверки были, но ни одна не выполнена (сбой этапа, время, ошибка prove).
+    Ответ LLM этого не заменяет: поведение решения видят только сценарии. Пустой набор
+    сценариев (прогон только проверок кода) сюда не относится."""
+    sc = [c for c in checks if not c.get("llm") and not c.get("warning")
+          and not c["id"].startswith("PROVE-COMPLETE")]
+    return bool(sc) and not any(is_evidence(c) for c in sc)
 
 
 # Причины «не проверено», при которых повторный вызов LLM может помочь: сбой или оборванный ответ,
@@ -94,6 +104,9 @@ def build_summary(checks, verdict, elapsed):
     if not has_evidence(checks):
         lines.append("ВНИМАНИЕ: ни одной реальной проверки не выполнено: решение отклонено "
                      "как непроверенное (PROVE-COMPLETE).")
+    elif scenarios_unchecked(checks):
+        lines.append("ВНИМАНИЕ: не выполнен ни один сценарий: решение отклонено как непроверенное "
+                     "(PROVE-COMPLETE:no-scenarios), проверки кода этого не заменяют.")
     elif unchecked:
         lines.append("ВНИМАНИЕ: часть проверок не выполнена, подробности выше.")
     open_code = [c["id"] for c in llm_skipped]

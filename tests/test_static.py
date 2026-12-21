@@ -460,6 +460,18 @@ class Summary(StaticBase):
         self.assertIn("aaa-broken: ошибка сценария", text)
         self.assertIn("Проверки LLM (статические и углы): проверено 10, не проверено 0", text)
 
+    def test_no_scenario_checked_rejects_even_if_llm_answered(self):
+        # Третье ревью: сценарии были, но не выполнен ни один, LLM ответила. Раньше accept:
+        # PROVE-COMPLETE срабатывал только при полном нуле. Теперь ответ LLM не заменяет сценарии.
+        s = os.path.join(self.tmp, "only-broken")
+        os.makedirs(os.path.join(s, "aaa-broken"))
+        with open(os.path.join(s, "aaa-broken", "expected.json"), "w") as f:
+            f.write("{ not json")
+        v = self.llm("static_ok", scenarios=s)
+        self.assertEqual(v["verdict"], "reject")
+        self.assertEqual([c["id"] for c in self.fails(v)], ["PROVE-COMPLETE:no-scenarios"])
+        self.assertIn("PROVE-COMPLETE:no-scenarios", self.summary())
+
     def test_run_does_not_touch_solution_or_llm_copy(self):
         # Раньше run работал прямо в каталоге решения и мусорил в нём; тест проверял, что копия
         # для LLM снята до этого. Теперь run работает в своей копии: исходное решение и копия
