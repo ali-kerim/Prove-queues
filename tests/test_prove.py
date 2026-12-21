@@ -525,6 +525,24 @@ class Isolation(Base):
         self.assertEqual(os.stat(os.path.join(self.tmp, "m2", "mod.py")).st_mtime_ns,
                          1_000_000_000_000_000_000)
 
+    def test_log_replaced_by_fifo_does_not_hang(self):
+        # Ревью PR #47 (5): хвост stderr читался из временного каталога; FIFO там вешал prove
+        v = self.prove("log-fifo", timeout=120)
+        self.assertReject(v, "RUN-EXIT:tz-example", "кодом 1")
+
+    def test_env_keeps_solution_venv_inside_prove_dir(self):
+        # Ревью PR #47 (5): PATH и VIRTUAL_ENV внутри решения, лежащего в каталоге prove,
+        # выбрасывались вместе с каталогом prove — ложный отказ решения со своим .venv
+        from unittest import mock
+        from proof.runner import _run_env
+        sol = os.path.join(ROOT, "solutions", "x")
+        venv = os.path.join(sol, ".venv")
+        env = {"PATH": f"{venv}/bin:{ROOT}/bin:/usr/bin", "VIRTUAL_ENV": venv}
+        with mock.patch.dict(os.environ, env):
+            e = _run_env(self.tmp, [ROOT], sol)
+        self.assertEqual(e["PATH"], f"{venv}/bin:/usr/bin")
+        self.assertEqual(e["VIRTUAL_ENV"], venv)
+
     def test_tmpdir_inside_solution(self):
         # Повторное ревью: TMPDIR внутри решения — общая копия решения копировала себя саму
         sol = self.solution("good")

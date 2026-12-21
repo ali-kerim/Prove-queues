@@ -117,15 +117,18 @@ def _tmp_parent(hide=()):
     return None
 
 
-def _run_env(tmp, hide):
-    def hidden(v):  # значение — путь внутрь скрытого каталога
-        return v.startswith(os.sep) and any(_inside(v, h) for h in hide)
+def _run_env(tmp, hide, solution=""):
+    """Окружение run: белый список. Значения, ведущие внутрь скрытых каталогов, выбрасываются,
+    кроме путей внутри самого решения (его .venv/bin, VIRTUAL_ENV): при полной изоляции
+    копия решения смонтирована по исходному пути, и эти пути работают."""
+    def hidden(v):
+        if not v.startswith(os.sep) or (solution and _inside(v, solution)):
+            return False
+        return any(_inside(v, h) for h in hide)
     env = {k: v for k, v in os.environ.items()
            if (k in _ENV_KEEP or k.startswith("LC_")) and k != "PATH" and not hidden(v)}
-    # PATH без каталогов внутри prove и сценариев: и путь не выдаёт, и при изоляции
-    # не ведёт в пустой каталог.
     env["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep)
-                                  if p and not any(_inside(p, h) for h in hide))
+                                  if p and not hidden(p))
     env.setdefault("HOME", os.path.join(tmp, "home"))
     env["TMPDIR"] = os.path.join(tmp, "tmp")
     return env
@@ -274,6 +277,10 @@ def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd=None, lev
                     raise
         if problem and result[0] == "ok":
             return "exit", problem
+        if result[0] == "exitcode":
+            # хвост stderr — из копии, которую собрал _collect (обычный файл, не больше 1 МБ),
+            # а не из временного каталога: там решение могло подменить лог на FIFO
+            return "exit", f"run завершился с кодом {result[1]}{_stderr_tail(workdir)}"
         return result
     finally:
         _rmtree(tmp)
@@ -300,7 +307,8 @@ def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, lev
             open(os.path.join(tmp, "run.stderr"), "wb") as se:
         try:
             p = subprocess.Popen(cmd, cwd=sol, stdin=subprocess.DEVNULL, stdout=so, stderr=se,
-                                 env=_run_env(tmp, hide), start_new_session=True)
+                                 env=_run_env(tmp, hide, os.path.realpath(solution)),
+                                 start_new_session=True)
         except OSError as e:
             return "exit", f"run не запустился: {e}"
         try:
@@ -311,7 +319,7 @@ def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, lev
             return "timeout", f"run не завершился за {timeout} с, группа процессов убита"
         _kill_group(p.pid)  # остатки после нормального выхода
     if code != 0:
-        return "exit", f"run завершился с кодом {code}{_stderr_tail(tmp)}"
+        return "exitcode", code  # текст — после сбора выхода (см. run_solution)
     return "ok", ""
 
 

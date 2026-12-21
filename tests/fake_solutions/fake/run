@@ -136,6 +136,11 @@ if mode == "envdump":  # что видно решению: для тестов �
                "out_dir": sorted(os.listdir(a.out))}, open(os.path.join(a.out, "seen.json"), "w"))
     mode = "good"
 post = None  # что сделать с --out после записи выхода (режимы out-*)
+if mode == "log-fifo":  # подменить свой лог stderr на FIFO и упасть: prove не должен зависнуть
+    so = os.path.join(os.path.dirname(a.out), "run.stderr")
+    os.remove(so)
+    os.mkfifo(so)
+    sys.exit(1)
 if mode == "out-collide":  # занять имя лога prove каталогом и упасть: должен быть RUN-EXIT
     os.makedirs(os.path.join(a.out, "run.stderr"))
     sys.exit(1)
