@@ -93,7 +93,7 @@ class Restore(unittest.TestCase):
         self.assertEqual(c.polls, 0)
 
     def test_newer_snapshot_after_ten_empty_polls(self):
-        # ревью yar2_rev: old на 0, затем 10 пустых poll, затем new на 1, маркер на 2, hi=3
+        # ревью rev_2: old на 0, затем 10 пустых poll, затем new на 1, маркер на 2, hi=3
         items = [Msg(0, b"old")] + [None] * 10 + [Msg(1, b"new")]
         c = StubConsumer(items, position=lambda n: 1 if n < 12 else 3)
         self.assertEqual(last_state_record(c, "tp", 0, 3), b"new")
