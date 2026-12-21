@@ -29,8 +29,8 @@
         "to_station",
         "gain_seconds"
       ],
-      "tolerance_s": 4.89,
-      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-03 (14470 м / 10 м/с)",
+      "tolerance_s": 1,
+      "tolerance_why": "1 с: машина строго посередине пары, ожидания у обеих станций — по занявшим их машинам, выигрыш — разность их free_at при любой формуле расстояния (A-THRESHOLD); 1 с — округление",
       "expect": [
         {
           "unit_uuid": "T-03",
@@ -88,7 +88,10 @@
             "eta": null,
             "service_start": "2026-09-15T12:03:58Z",
             "free_at": "2026-09-15T12:07:48Z",
-            "wait_seconds": 0
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
           },
           {
             "unit_uuid": "T-03",
@@ -140,7 +143,10 @@
             "eta": null,
             "service_start": "2026-09-15T12:04:58Z",
             "free_at": "2026-09-15T12:08:48Z",
-            "wait_seconds": 0
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
           }
         ]
       },

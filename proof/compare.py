@@ -75,7 +75,7 @@ def _show(v):
 def values_diff(field, exp, got, tol):
     """None, если значения совпали, иначе описание расхождения.
 
-    null совпадает только с null; отсутствующее поле — то же, что null."""
+    null совпадает только с null. Отсутствие поля в выходе ловит _dict_diff (оно не то же, что null)."""
     if exp is None or got is None:
         if exp is None and got is None:
             return None
@@ -107,10 +107,14 @@ def values_diff(field, exp, got, tol):
 
 
 def _dict_diff(fields, exp, got, tol, skip=(), exact=()):
-    """exact — поля, которые сравниваются без допуска (at решения: T-AT)."""
+    """exact — поля, которые сравниваются без допуска (at решения: T-AT; у занявшей станцию — момент
+    занятия и ожидание 0). Поле, которое есть в ожидаемом (даже null), должно быть и в выходе (OUT-FIELDS)."""
     diffs = []
     for f in fields:
         if f in skip:
+            continue
+        if f in exp and f not in got:
+            diffs.append(f"{f}: поля нет в выходе, ожидали {_show(exp[f])} (OUT-FIELDS)")
             continue
         d = values_diff(f, exp.get(f), got.get(f), 0 if f in exact else tol)
         if d:
@@ -128,6 +132,26 @@ def _at_ok(rec, limit):
 
 def _upto(records, checkpoint):
     return [r for r in records if _at_ok(r, checkpoint)]
+
+
+WAIT_RELATION_TOL_S = 2  # три числа, каждое могли отбросить или округлить до секунды: расхождение строго < 2 с
+
+
+def _wait_relation(entry):
+    """Q-WAIT внутри записи выхода: wait_seconds = service_start − eta. Не зависит от формулы расстояния
+    и от прочтения A-WAITER-ETA (у ждущей ожидание считается от её же eta). Нет eta (null) — не проверяем."""
+    eta, start, wait = entry.get("eta"), entry.get("service_start"), entry.get("wait_seconds")
+    if eta is None or not isinstance(wait, (int, float)) or isinstance(wait, bool):
+        return None
+    try:
+        diff = parse_time(start) - parse_time(eta)
+        off = abs(float(wait) - diff)
+    except (BadTime, OverflowError, ValueError, TypeError):
+        return None  # битое время или число ловит сравнение с ожидаемым
+    if off < WAIT_RELATION_TOL_S + EPS:
+        return None
+    return (f"wait_seconds {_show(wait)} не равно service_start − eta = {diff:.2f} с "
+            f"(разница {off:.2f} с, допуск {WAIT_RELATION_TOL_S} с; Q-WAIT)")
 
 
 def check_queue(spec, queue_pubs):
@@ -158,8 +182,12 @@ def check_queue(spec, queue_pubs):
             if not isinstance(g, dict):
                 diffs.append(f"queue[{i}]: ожидали объект, получили {_show(g)}")
                 continue
-            for d in _dict_diff(fields, e, g, tol, skip=e.get("skip", ())):
+            for d in _dict_diff(fields, e, g, tol, skip=e.get("skip", ()), exact=e.get("exact", ())):
                 diffs.append(f"queue[{i}] ({e.get('unit_uuid')}) {d}")
+            if "wait_seconds" in fields:
+                d = _wait_relation(g)
+                if d:
+                    diffs.append(f"queue[{i}] ({e.get('unit_uuid')}) {d}")
     if diffs:
         return "fail", (f"очередь {st} на {spec['checkpoint']}: " + "; ".join(diffs))
     return "pass", f"очередь {st} на {spec['checkpoint']} совпала ({len(eq)} записей, допуск {tol} с)"

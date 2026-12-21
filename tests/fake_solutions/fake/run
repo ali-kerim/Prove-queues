@@ -46,8 +46,8 @@ def conv(o):
     o = dict(o)
     for k in T:
         if k in o: o[k] = fmt(o[k], k)
-    if mode == "off2" and o.get("wait_seconds") is not None:
-        o["wait_seconds"] += 2
+    if mode == "off2" and o.get("wait_seconds") is not None and o.get("eta") is not None:
+        o["wait_seconds"] += 2  # у занявшей станцию (eta null) ожидание ровно 0 (Q-OCCUPANT): не сдвигаем
     if mode == "wait0" and "wait_seconds" in o:
         o["wait_seconds"] = 0
     return o
@@ -57,7 +57,7 @@ for c in exp["checks"]:
     if c["kind"] == "queue":
         pub = dict(station_uuid=c["station_uuid"], **conv({"at": c["expect"]["at"]}))
         pub["queue"] = [conv(e) for e in c["expect"]["queue"]]
-        pub["queue"] = [{k: v for k, v in e.items() if k != "skip"} for e in pub["queue"]]
+        pub["queue"] = [{k: v for k, v in e.items() if k not in ("skip", "exact")} for e in pub["queue"]]
         if mode == "wait0":
             pub["queue"][-1]["wait_seconds"] = 0
         if mode == "huge":

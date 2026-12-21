@@ -323,9 +323,72 @@ class Compare(unittest.TestCase):
         self.assertIn("ожидали null", r[0][2])
 
     def test_skip_fields(self):
-        r = self._scenario([self.pub(eta="2026-09-15T11:59:00Z", wait_seconds=99)], None,
+        # eta и wait не сравниваются с ожидаемыми, но между собой согласованы (Q-WAIT): 11:59:30 − 11:59:00 = 30
+        r = self._scenario([self.pub(eta="2026-09-15T11:59:00Z", wait_seconds=30)], None,
                            skip=["eta", "wait_seconds"])
         self.assertEqual(r[0][1], "pass")
+
+    def test_missing_eta_is_not_null(self):
+        # OUT-FIELDS: поле eta у занявшей станцию — null, а не отсутствует
+        pub = self.pub()
+        del pub["queue"][0]["eta"]
+        r = self._scenario([pub], None)
+        self.assertEqual(r[0][1], "fail")
+        self.assertIn("eta: поля нет в выходе", r[0][2])
+
+    def _queue(self, got_entries, exp_entries, tol=2.32):
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "queue.v1.jsonl"), "w") as f:
+            f.write(json.dumps({"station_uuid": "S1", "at": "2026-09-15T12:00:00Z", "queue": got_entries}) + "\n")
+        with open(os.path.join(d, "t.jsonl"), "w") as f:
+            f.write('{"unit_uuid":"T-01","ts":1789473600}\n')
+        exp = {"scenario": "s", "checks": [{
+            "id": "Q:s", "kind": "queue", "station_uuid": "S1", "checkpoint": "2026-09-15T12:00:00Z",
+            "compare": {"publication": [], "entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+            "tolerance_s": tol, "expect": {"at": "2026-09-15T12:00:00Z", "queue": exp_entries}}]}
+        return compare_scenario(exp, os.path.join(d, "t.jsonl"), d)[0]
+
+    OCC = {"unit_uuid": "T-01", "eta": None, "service_start": "2026-09-15T11:59:30Z",
+           "free_at": "2026-09-15T12:03:20Z", "wait_seconds": 0}
+    MOVER = {"unit_uuid": "T-02", "eta": "2026-09-15T12:02:40Z", "service_start": "2026-09-15T12:03:20Z",
+             "free_at": "2026-09-15T12:07:10Z", "wait_seconds": 40}
+
+    def test_occupant_wait_exact(self):
+        # Q-OCCUPANT: ожидание занявшей ровно 0 — допуск 2,32 с к нему не применяется
+        exp = [dict(self.OCC, exact=["wait_seconds"])]
+        self.assertEqual(self._queue([self.OCC], exp)[1], "pass")
+        r = self._queue([dict(self.OCC, wait_seconds=1)], exp)
+        self.assertEqual(r[1], "fail")
+        self.assertIn("wait_seconds", r[2])
+        # момент занятия по-прежнему с допуском (A-WHO-OCCUPIES)
+        self.assertEqual(self._queue([dict(self.OCC, service_start="2026-09-15T11:59:31Z",
+                                           free_at="2026-09-15T12:03:21Z")], exp)[1], "pass")
+
+    def test_wait_relation(self):
+        # Q-WAIT внутри выхода: wait_seconds = service_start − eta, допуск 2 с (округление трёх чисел)
+        self.assertEqual(self._queue([self.OCC, self.MOVER], [self.OCC, self.MOVER])[1], "pass")
+        # +1,9 с: и к ожидаемому (2,32 с), и к связи (2 с) в пределах — округление
+        self.assertEqual(self._queue([self.OCC, dict(self.MOVER, wait_seconds=41.9)], [self.OCC, self.MOVER])[1], "pass")
+        # eta сдвинута на 2 с, ожидание прежнее: каждое поле в допуске 2,32 с, но связь нарушена на 2 с
+        bad = dict(self.MOVER, eta="2026-09-15T12:02:42Z")
+        r = self._queue([self.OCC, bad], [self.OCC, self.MOVER])
+        self.assertEqual(r[1], "pass")  # ровно 2 с — ещё округление
+        bad = dict(self.MOVER, eta="2026-09-15T12:02:42Z", wait_seconds=40.5)
+        r = self._queue([self.OCC, bad], [self.OCC, self.MOVER])
+        self.assertEqual(r[1], "fail")
+        self.assertIn("service_start − eta", r[2])
+
+    def test_wait_relation_for_skipped_waiter(self):
+        # A-WAITER-ETA: с ожидаемым eta и wait ждущей не сравниваются, но если решение выдало eta,
+        # wait_seconds должно ему соответствовать: 999 у ждущей — fail
+        waiter = dict(self.MOVER, eta="2026-09-15T11:59:50Z", wait_seconds=210)
+        exp = [self.OCC, dict(waiter, skip=["eta", "wait_seconds"])]
+        self.assertEqual(self._queue([self.OCC, waiter], exp)[1], "pass")
+        self.assertEqual(self._queue([self.OCC, dict(waiter, eta=None, wait_seconds=0)], exp)[1], "pass")
+        r = self._queue([self.OCC, dict(waiter, wait_seconds=999)], exp)
+        self.assertEqual(r[1], "fail")
+        self.assertIn("Q-WAIT", r[2])
 
     def test_tolerance_boundary(self):
         self.assertEqual(self._scenario([self.pub(free_at="2026-09-15T12:03:22Z")], None)[0][1], "pass")

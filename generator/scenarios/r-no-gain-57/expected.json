@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "scenario": "r-no-gain-57",
+  "title": "Выигрыш 57 с, на 3 с ниже порога 60 с, не зависит от формулы расстояния: отказ no_gain",
+  "source": "R-GAIN: меньше 60 с — rejected, no_gain. A-THRESHOLD: машина строго посередине пары — выигрыш равен разности free_at занявших станции машин при любой формуле, поэтому его можно ставить у самого порога",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-GAIN:r-no-gain-57:rejected-3s-below",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-PUBLISH",
+        "T-AT",
+        "ST-AT",
+        "OC-OCCUPY",
+        "A-THRESHOLD"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-03",
+      "after_line": 184,
+      "checkpoint": "2026-09-15T12:05:00Z",
+      "compare": [
+        "at",
+        "result",
+        "reason"
+      ],
+      "tolerance_s": 1,
+      "tolerance_why": "1 с: машина строго посередине пары, ожидания у обеих станций — по занявшим их машинам, выигрыш — разность их free_at при любой формуле расстояния (A-THRESHOLD); 1 с — округление",
+      "expect": [
+        {
+          "unit_uuid": "T-03",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "rejected",
+          "reason": "no_gain"
+        }
+      ],
+      "why": [
+        "Как в r-gain-exact-60, но T-11 заняла S2 в X-59: освободит её в X+171 (K-SERVICE: 230 с).",
+        "T-03 строго посередине пары S1–S2, приезд к обеим X+149. Ожидание у S1: (X+228) − (X+149) = 79 с; у S2: (X+171) − (X+149) = 22 с; у S3 — 421 с, у S4 — 353 с (R-WAIT).",
+        "Выбирается S2 (R-CHOOSE), выигрыш 79 − 22 = 57 с — разность free_at T-01 и T-11, от формулы расстояния не зависит (A-THRESHOLD). Меньше 60 с — отказ no_gain (R-GAIN); при пороге 55 с была бы рекомендация. Расчёт один — одна запись decision.v1 (R-PUBLISH)."
+      ]
+    }
+  ]
+}

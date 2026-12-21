@@ -306,7 +306,7 @@ def _check_reference(path, expected, site, add):
         if filled.get("checkpoint") != c.get("checkpoint"):
             add("REFERENCE", "%s: checkpoint %s, расчёт даёт %s" % (cid, c.get("checkpoint"), filled["checkpoint"]))
         if "tolerance_s" in filled and not _same(c.get("tolerance_s"), filled["tolerance_s"]):
-            add("TOLERANCE", "%s: tolerance_s %s, по формуле 2 с + 0,2 %% получается %s"
+            add("TOLERANCE", "%s: tolerance_s %s, расчёт допуска (A-ROUNDING, A-THRESHOLD) даёт %s"
                 % (cid, c.get("tolerance_s"), filled["tolerance_s"]))
         if filled["kind"] == "queue":
             got = (c.get("compare") or {}).get("publication") if isinstance(c.get("compare"), dict) else None
