@@ -257,6 +257,11 @@ def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd=None, lev
             result = _run_isolated(solution, source or solution, scenario_dir, tmp, timeout,
                                    unshare_cmd, level, hide)
         finally:
+            # Сначала убрать всё, что решение могло нагрузить на диск, кроме выхода и логов:
+            # процессы run к этому моменту мертвы. Тогда место на диске занимает только выход
+            # (он ограничен), и нехватка места при сборе — действительно сторона prove.
+            for n in ("sol", "home", "tmp", "in"):
+                _rmtree(os.path.join(tmp, n))
             # Сбор выхода не перебивает результат run: если run упал или завис, это неудача
             # решения, что бы ни случилось при сборе. Ошибка prove важна, только когда run
             # отработал (или сам запуск сорвался с исключением — тогда оно и уходит наружу).
@@ -313,6 +318,7 @@ def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, lev
 # Выход run (queue.v1.jsonl и т. п.) — небольшие файлы; больше этого prove не копирует, а
 # считает неудачей решения. Логи run копируются не больше LOG_LIMIT_BYTES.
 OUT_LIMIT_BYTES = 256 << 20
+OUT_LIMIT_ENTRIES = 10000
 LOG_LIMIT_BYTES = 1 << 20
 _LOGS = ("run.stdout", "run.stderr")
 # Ошибки записи, за которые отвечает prove (диск результатов), а не решение.
@@ -338,34 +344,41 @@ def _collect(tmp, workdir):
             return None
     except OSError:
         return None
-    total = 0
+    # Пределы считаются до копирования: объём — по размеру (разреженный файл тоже), число
+    # записей — по ходу обхода (scandir не читает каталог из миллиона имён целиком).
+    total, entries = 0, 0
     stack = [(out, workdir)]
     while stack:
         src, dst = stack.pop()
         try:
-            names = sorted(os.listdir(src))
+            it = os.scandir(src)
         except OSError:
             continue
-        for n in names:
-            if src == out and n in _LOGS:
-                continue
-            s, d = os.path.join(src, n), os.path.join(dst, n)
-            try:
-                st = os.lstat(s)
-            except OSError:
-                continue
-            try:
-                if stat.S_ISDIR(st.st_mode):
-                    os.mkdir(d)
-                    stack.append((s, d))
-                elif stat.S_ISREG(st.st_mode):
-                    total += st.st_size
-                    if total > OUT_LIMIT_BYTES:
-                        return f"выход run больше {OUT_LIMIT_BYTES >> 20} МБ (файл {n})"
-                    _copy_file(s, d, OUT_LIMIT_BYTES)
-            except OSError as e:
-                if e.errno in _PROVE_WRITE_ERRORS:
-                    raise
+        with it:
+            for e in it:
+                n = e.name
+                if src == out and n in _LOGS:
+                    continue
+                entries += 1
+                if entries > OUT_LIMIT_ENTRIES:
+                    return f"в выходе run больше {OUT_LIMIT_ENTRIES} файлов и каталогов"
+                s, d = os.path.join(src, n), os.path.join(dst, n)
+                try:
+                    st = os.lstat(s)
+                except OSError:
+                    continue
+                try:
+                    if stat.S_ISDIR(st.st_mode):
+                        os.mkdir(d)
+                        stack.append((s, d))
+                    elif stat.S_ISREG(st.st_mode):
+                        if total + st.st_size > OUT_LIMIT_BYTES:
+                            return f"выход run больше {OUT_LIMIT_BYTES >> 20} МБ (файл {n})"
+                        # остаток предела: файл мог вырасти после lstat
+                        total += _copy_file(s, d, OUT_LIMIT_BYTES - total) or 0
+                except OSError as err:
+                    if err.errno in _PROVE_WRITE_ERRORS:
+                        raise
     return None
 
 

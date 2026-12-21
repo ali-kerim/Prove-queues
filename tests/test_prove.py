@@ -451,6 +451,38 @@ class Isolation(Base):
         self.assertNoProveError(v)
         self.assertEqual(os.listdir(runtmp), [])
 
+    def test_too_many_output_entries_is_solution_failure(self):
+        # Четвёртое ревью PR #47: число файлов в выходе не ограничивалось
+        runtmp = self.runtmp()
+        v = self.prove("out-many", env={"TMPDIR": runtmp})
+        self.assertReject(v, "RUN-EXIT:tz-example", "файлов и каталогов")
+        self.assertNoProveError(v)
+        self.assertEqual(os.listdir(runtmp), [])
+
+    def test_solution_filling_disk_is_not_prove_error(self):
+        # Четвёртое ревью: решение забивало свой TMPDIR на том же диске, что и результат
+        # prove, и выходило с кодом 0 — ENOSPC при сборе выхода шёл как «ошибка prove».
+        # prove запускается в своём пространстве монтирования на tmpfs 64 МБ (диск машины
+        # не трогается); TMPDIR и --out — на нём.
+        probe = subprocess.run(["unshare", "-rm", "true"], capture_output=True)
+        if probe.returncode != 0:
+            self.skipTest("unshare -rm недоступен")
+        small = os.path.join(self.tmp, "small")
+        os.makedirs(small)
+        sol = self.solution("fill-tmp")
+        scen = self.scenarios()
+        self.arm(sol, scen)
+        script = ('mount -t tmpfs -o size=64m prove-test "$1" && mkdir "$1/tmp" && '
+                  'TMPDIR="$1/tmp" PROVE_SCENARIOS="$2" PROOF_LLM= "$3" --task x --solution "$4" '
+                  '--out "$1/out" >/dev/null 2>&1; cat "$1/out/verdict.json"; ls -A "$1/tmp"')
+        r = subprocess.run(["unshare", "-rm", "sh", "-c", script, "sh", small, scen, PROVE, sol],
+                           capture_output=True, text=True, timeout=300)
+        text, _, rest = r.stdout.rpartition("}")
+        v = json.loads(text + "}")
+        self.assertAccept(v)
+        self.assertNoProveError(v)
+        self.assertEqual(rest.strip(), "")  # временные каталоги удалены
+
     def test_output_write_errors_split_by_cause(self):
         # ошибка записи из-за имени (EINVAL, например «a:b» на /mnt/<диск>) — файл пропускается;
         # нет места (ENOSPC) — ошибка prove (исключение наружу)
