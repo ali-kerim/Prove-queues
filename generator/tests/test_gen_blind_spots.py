@@ -106,6 +106,36 @@ class ReferenceRules(unittest.TestCase):
         self.assertTrue(d["symmetric"])
         self.assertFalse(d["exact_gain"])
 
+    def test_handover_occupant_not_exact_gain(self):
+        # Ревью PR #46: S2 заняла машина, ждавшая в радиусе (передача станции по OC-FREE-230). Момент занятия —
+        # её следующее сообщение (X-65) или момент освобождения (X-70): A-WHO-OCCUPIES. Выигрыш от прочтения
+        # зависит, поэтому допуск 1 с не ставится, хотя машина посередине и обе станции заняты.
+        from generator.gen.builder import Scenario
+        from generator.gen.defs_rec_pub import T0, MID12, V_FAST, _occupy, _block_far, _at, _mark
+        s = Scenario("handover-pair")
+        X = T0 + 300
+        _occupy(s, "T-01", "S1", X - 2, X)
+        _occupy(s, "T-12", "S2", X - 300, X - 71)  # освобождает S2 по времени в X-70
+        for ts in range(X - 295, X + 1, 10):  # T-11 ждёт в радиусе, сообщения раз в 10 с: …, X-75, X-65, …
+            s.msg("T-11", ts, _at("S2", -20), 0)
+        _block_far(s, "S3", ["T-21", "T-22", "T-23", "T-24", "T-25", "T-26", "T-27"], X - 40, X)
+        _block_far(s, "S4", ["T-31", "T-32", "T-33", "T-34", "T-35", "T-36", "T-37", "T-38"], X - 40, X)
+        s.msg("T-03", X - 1, MID12 + 18, V_FAST)
+        s.msg("T-03", X, MID12, V_FAST)
+        n = _mark(s)
+        m = Model(json.loads((SCENARIOS / "tz-example" / "site.json").read_text(encoding="utf-8")))
+        for t in s.lines[:n]:
+            m.feed(t)
+        self.assertEqual(m.occupant["S2"], ("T-11", X - 65, True))
+        self.assertEqual(m.occupant["S1"][2], False)
+        d = [x for x in m.decisions if x["record"]["unit_uuid"] == "T-03"][0]
+        self.assertEqual(d["record"]["result"], "recommended")
+        self.assertEqual(d["record"]["gain_seconds"], 63)
+        self.assertTrue(d["info"]["symmetric"])
+        self.assertFalse(d["info"]["exact_gain"])
+        # без передачи (r-gain-exact-60) — допуск 1 с остаётся
+        self.assertTrue(model("r-gain-exact-60").decisions[0]["info"]["exact_gain"])
+
     def test_off_meridian_tolerance(self):
         self.assertEqual(geo.tolerance_s(200), 2.4)
         self.assertEqual(geo.tolerance_s(200, off_meridian=True), 3.0)

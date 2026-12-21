@@ -89,7 +89,9 @@ class Model:
         self.unload = site["unload"]
         self.own = dict(site["units"])
         self.units = {}
-        self.occupant = {sid: None for sid in self.stations}  # станция -> (машина, момент занятия)
+        # станция -> (машина, момент занятия, передача): передача — машина ждала в радиусе и заняла станцию после
+        # освобождения; момент занятия тогда зависит от прочтения (A-WHO-OCCUPIES)
+        self.occupant = {sid: None for sid in self.stations}
         self.freed = {sid: None for sid in self.stations}  # станция -> момент последнего освобождения (OC-FREE-EXIT)
         self.now = None
         self.lines = 0
@@ -172,7 +174,7 @@ class Model:
     def _occupy(self, uid, u):
         occ = self.occupant[u.target]
         if occ is None or u.ts >= occ[1] + SERVICE_S:  # OC-OCCUPY (станция свободна, в том числе OC-FREE-230)
-            self.occupant[u.target] = (uid, u.ts)
+            self.occupant[u.target] = (uid, u.ts, u.mode == "waiting")
             u.mode, u.rec, u.entered = "occupant", True, None
         else:  # OC-WAIT
             u.mode = "waiting"
@@ -217,7 +219,7 @@ class Model:
             prev_free = release
             if release > now:  # Q-OCCUPANT; Q-STALE-OCC: устареванию не подвержена
                 out.append({"unit": occ[0], "kind": "occ", "eta": None, "start": occ[1], "free": release,
-                            "wait": 0.0, "travel": 0.0, "ts": self.units[occ[0]].ts})
+                            "wait": 0.0, "travel": 0.0, "ts": self.units[occ[0]].ts, "handover": occ[2]})
         for e in movers:  # Q-ORDER, Q-START, Q-FREE, Q-WAIT
             start = e["eta"] if prev_free is None else max(e["eta"], prev_free)
             e["start"], e["free"], e["wait"] = start, start + SERVICE_S, start - e["eta"]
@@ -260,9 +262,10 @@ class Model:
         info["symmetric"] = best != own and abs(cand[own]["d"] - cand[best]["d"]) <= SYMMETRIC_M
         # A-THRESHOLD: машина строго посередине, у обеих станций ожидание — по занявшим станцию машинам и
         # больше нуля с запасом. Тогда выигрыш — разность их free_at (целые ts + 230) при любой формуле.
+        # Занявшая при передаче станции не годится: её момент занятия — спорное место A-WHO-OCCUPIES.
         info["exact_gain"] = info["symmetric"] and all(
             cand[s]["raw"] is not None and cand[s]["raw"] > tolerance_s(cand[s]["d"] / SPEED_MS, self.off_meridian)
-            and all(e["kind"] == "occ" for e in self.entries(s, exclude=uid)
+            and all(e["kind"] == "occ" and not e["handover"] for e in self.entries(s, exclude=uid)
                     if e["eta"] is None or e["eta"] < u.ts + cand[s]["d"] / SPEED_MS)
             for s in (own, best))
         info["tol"] = tolerance_s(max(t for _, t in info["deps"]), self.off_meridian)

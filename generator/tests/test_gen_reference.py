@@ -88,11 +88,11 @@ class OccupancyTest(unittest.TestCase):
         waits = [("T-02", t, S1 - 30, 0) for t in (50, 80, 110, 140, 170, 200, 229)]
         m = model(("T-01", 0, S1 - 20, 0), *waits)
         # в 229 с станция ещё занята (освободится в 230 с): T-02 ждёт
-        self.assertEqual(m.occupant["S1"], ("T-01", T0))
+        self.assertEqual(m.occupant["S1"], ("T-01", T0, False))  # заняла свободную станцию сама, не передача
         self.assertEqual(q(m, "S1")[1][2], 230.0)
         # в 231 с станция свободна по времени: T-02 занимает её в 231 с (OC-OCCUPY), free_at = 461
         m = model(("T-01", 0, S1 - 20, 0), *waits, ("T-02", 231, S1 - 30, 0))
-        self.assertEqual(m.occupant["S1"], ("T-02", T0 + 231))
+        self.assertEqual(m.occupant["S1"], ("T-02", T0 + 231, True))  # ждала в радиусе: передача станции
         self.assertEqual(q(m, "S1"), [("T-02", None, 231, 461, 0)])
 
     def test_oc_free_230_no_waiter(self):
@@ -109,7 +109,7 @@ class OccupancyTest(unittest.TestCase):
                 ("T-01", 100, S1 + 60, 36), ("T-02", 101, S1 - 30, 0)]
         self.assertIsNone(model(*rows, n=4).occupant["S1"])
         m = model(*rows)
-        self.assertEqual(m.occupant["S1"], ("T-02", T0 + 101))
+        self.assertEqual(m.occupant["S1"], ("T-02", T0 + 101, True))  # передача после выезда
         # T-01 «к разгрузке»: приезд 100 + (5060 + 5000) / 10 = 1106 с, станция свободна с 331 с -> start = 1106
         self.assertEqual(q(m, "S1"), [("T-02", None, 101, 331, 0), ("T-01", 1106.0, 1106.0, 1336.0, 0)])
 
