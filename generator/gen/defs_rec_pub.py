@@ -420,6 +420,37 @@ def r_stale_33():
     return s
 
 
+def r_stale_31():
+    """Опоздание 31 с: на секунду больше порога ТЗ 30 с (третье ревью: «> 31» r-stale-33 не ловил)."""
+    s = Scenario(
+        "r-stale-31",
+        title="Расчёт по сообщению старше «сейчас» на 31 с: отказ stale_telemetry",
+        source="R-STALE: старше «сейчас» больше чем на 30 с — rejected, stale_telemetry. A-THRESHOLD: разность "
+               "целых ts от формулы не зависит, её можно ставить у самого порога")
+    X = T0 + 300
+    _occupy(s, "T-01", "S1", X - 2, X)
+    _occupy(s, "T-11", "S2", X - 100, X)
+    _block_far(s, "S3", ["T-21", "T-22", "T-23", "T-24", "T-25", "T-26", "T-27"], X - 40, X)
+    _block_far(s, "S4", ["T-31", "T-32", "T-33", "T-34", "T-35", "T-36", "T-37", "T-38"], X - 40, X)
+    s.flush()
+    s.late("T-03", 32, MID12 + 18, V_FAST)  # ts X-32, 1508 м от S1: учтено, расчёта нет
+    s.late("T-03", 31, MID12, V_FAST)  # ts X-31, 1490 м: расчёт по сообщению старше «сейчас» на 31 с
+    n = _mark(s)
+    s.check(
+        id="R-STALE:r-stale-31:rejected-31s",
+        rules=["R-STALE", "R-TRIGGER", "R-PUBLISH", "T-NOW", "T-AT", "DD-LATE-NEWER", "A-THRESHOLD"],
+        kind="decisions", unit_uuid="T-03", after_line=n,
+        compare=["at", "result", "reason"],
+        why=[
+            "Как r-stale-33, но опоздания 32 и 31 с: сообщения T-03 с ts X-32 (1508 м от S1, расчёта нет) "
+            "и X-31 (1490 м, первое ближе 1500 м) учитываются (DD-LATE-NEWER).",
+            "Расчёт вызвало сообщение старше «сейчас» на 31 с — больше 30 с: отказ stale_telemetry (R-STALE). "
+            "Разность целых ts от формулы расстояния не зависит (A-THRESHOLD). Без устаревания была бы "
+            "рекомендация (S1 занята до X+228, S2 свободнее, выигрыш больше 60 с), так что no_gain не применим.",
+        ])
+    return s
+
+
 def p_on_change():
     """Очередь S1 меняется временем, затем составом и порядком; на каждой точке последняя публикация актуальна."""
     s = Scenario(
@@ -516,6 +547,7 @@ SCENARIOS = {
     "r-once-per-ride": r_once_per_ride,
     "r-stale-telemetry": r_stale_telemetry,
     "r-stale-33": r_stale_33,
+    "r-stale-31": r_stale_31,
     "r-no-gain-57": r_no_gain_57,
     "r-move-next-fix": r_move_next_fix,
     "p-on-change": p_on_change,

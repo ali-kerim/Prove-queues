@@ -673,6 +673,34 @@ class Compare(unittest.TestCase):
         self.assertEqual(len(recs), 2)
         self.assertEqual(max_input_ts(p), 7)
 
+    def test_deep_nesting_is_parse_error_not_exception(self):
+        # Третье ревью: строка [[[…]]] глубиной 100 000 давала RecursionError, и все сценарии
+        # становились «не проверено». Теперь это ошибка разбора выхода решения, то есть fail.
+        from proof.compare import read_jsonl
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "x.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": 5}) + "\n" + "[" * 100000 + "]" * 100000 + "\n")
+        recs, errs = read_jsonl(p)
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("вложенность", errs[0])
+
+    def test_deep_but_parsable_record_is_parse_error(self):
+        # Ревью PR #49: запись глубины 50 000 проходит json.loads, но роняла repr при сравнении.
+        from proof.compare import read_jsonl
+        d = tempfile.mkdtemp(prefix="cmp-")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "x.jsonl")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write('{"ts": 1, "result": ' + "[" * 50000 + "]" * 50000 + "}\n"
+                    + json.dumps({"q": [{"a": [1, {"b": 2}]}]}) + "\n")
+        recs, errs = read_jsonl(p)
+        self.assertEqual(len(recs), 1)  # обычная вложенная запись принята
+        self.assertEqual(len(errs), 1)
+        self.assertIn("вложенность", errs[0])
+
     def test_huge_numbers_are_mismatch_not_exception(self):
         from proof.compare import values_diff
         self.assertIn("получили", values_diff("wait_seconds", 40, 10 ** 400, 2))

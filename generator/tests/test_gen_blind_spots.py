@@ -8,7 +8,7 @@ from generator.gen import geo
 from generator.gen.reference import Model, fill_check, EXACT_GAIN_TOL_S
 from generator.gen.validate import validate_scenario
 
-NEW = ["q-horizon-1794", "r-stale-33", "r-no-gain-57", "r-move-next-fix", "st-dist-lon"]
+NEW = ["q-horizon-1794", "r-stale-33", "r-stale-31", "r-no-gain-57", "r-move-next-fix", "st-dist-lon"]
 
 
 def load(name):
@@ -48,6 +48,12 @@ class NewScenarios(unittest.TestCase):
         d = model("r-stale-33").decisions
         self.assertEqual([x["record"].get("reason") for x in d], ["stale_telemetry"])
         self.assertEqual(d[0]["info"]["now"] - 33, json.loads(load("r-stale-33")[1][-1])["ts"])
+
+    def test_stale_31_rejected(self):
+        # R-STALE у самого порога: 31 с — больше 30 с, отказ (ловит «> 31» и «> 35»)
+        d = model("r-stale-31").decisions
+        self.assertEqual([x["record"].get("reason") for x in d], ["stale_telemetry"])
+        self.assertEqual(d[0]["info"]["now"] - 31, json.loads(load("r-stale-31")[1][-1])["ts"])
 
     def test_no_gain_57_exact(self):
         # R-GAIN: выигрыш 57 с, от формулы не зависит — отказ no_gain, допуск 1 с
