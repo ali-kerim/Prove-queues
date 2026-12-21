@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -36,29 +37,36 @@ PROVE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SANDBOX_FULL = "full"  # unshare -rnmpf: без сети, свои процессы, каталоги prove и сценариев скрыты
 SANDBOX_NET = "net"    # unshare -rn: только без сети (монтирование не сработало)
 
-# Скрипт внутри unshare: пустой tmpfs поверх каждого скрываемого каталога, затем запуск run.
-# Аргументы: N, N каталогов, команда.
-_HIDE_SCRIPT = ('n=$1; shift; while [ "$n" -gt 0 ]; do '
+# Скрипт внутри unshare: пустой tmpfs поверх каждого скрываемого каталога; копия решения
+# монтируется по исходному пути решения (решение видит себя там же, где лежит, а пишет в
+# копию); run запускается во вложенном `unshare -rm` — при переходе в новое пространство имён
+# пользователя ядро блокирует унаследованные монтирования, и решение не может снять их umount.
+# Аргументы: unshare, N, N каталогов, исходный путь решения, копия, команда.
+_HIDE_SCRIPT = ('u=$1; n=$2; shift 2; while [ "$n" -gt 0 ]; do '
                 'mount -t tmpfs -o size=4k,mode=0555 prove-hidden "$1" || exit 125; '
-                'shift; n=$((n-1)); done; exec "$@"')
+                'shift; n=$((n-1)); done; '
+                'orig=$1; copy=$2; shift 2; '
+                'mkdir -p "$orig" 2>/dev/null; mount --bind "$copy" "$orig" || exit 125; '
+                'cd "$orig" || exit 125; exec "$u" -rm "$@"')
 
-# Переменные окружения, которые получает run. Остальные (PROVE_*, пути prove и сценариев)
-# не передаются: по ним решение могло бы найти expected.json.
-_ENV_KEEP = ("PATH", "LANG", "LANGUAGE", "TZ")
+# Переменные окружения, которые получает run: белый список. Остальные (PROVE_*, PROOF_*,
+# ключи API) не передаются; переменная из списка, ведущая внутрь скрытого каталога, тоже.
+_ENV_KEEP = ("PATH", "LANG", "LANGUAGE", "TZ", "HOME", "USER", "LOGNAME", "VIRTUAL_ENV")
 
 
-def _sandbox_cmd(level, unshare_cmd, hide):
+def _sandbox_cmd(level, unshare_cmd, hide, orig="", copy=""):
     if level == SANDBOX_FULL:
         return [unshare_cmd, "-rnmpf", "--mount-proc", "sh", "-c", _HIDE_SCRIPT, "sh",
-                str(len(hide))] + list(hide)
+                unshare_cmd, str(len(hide))] + list(hide) + [orig, copy]
     if level == SANDBOX_NET:
         return [unshare_cmd, "-rn"]
     return []
 
 
-def _probe(cmd):
+def _probe(level, unshare_cmd, hide, orig, tmp_parent):
     try:
-        with tempfile.TemporaryDirectory(prefix="prove-probe-") as d:
+        with tempfile.TemporaryDirectory(prefix="prove-probe-", dir=tmp_parent) as d:
+            cmd = _sandbox_cmd(level, unshare_cmd, hide, orig or d, d)
             r = subprocess.run(cmd + ["true"], cwd=d, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         return r.returncode == 0
@@ -66,14 +74,14 @@ def _probe(cmd):
         return False
 
 
-def sandbox_level(unshare_cmd, hide=()):
+def sandbox_level(unshare_cmd, hide=(), solution="", tmp_parent=None):
     """Какая изоляция работает: SANDBOX_FULL, SANDBOX_NET или None. Пробуем на тех же
-    каталогах, что будут скрыты, поэтому сбой монтирования виден здесь, а не в запуске run.
-    Ошибка здесь на стороне prove, не решения."""
+    каталогах и том же пути решения, что в запусках, поэтому сбой монтирования виден здесь,
+    а не в запуске run. Ошибка здесь на стороне prove, не решения."""
     if not unshare_cmd:
         return None
     for level in (SANDBOX_FULL, SANDBOX_NET):
-        if _probe(_sandbox_cmd(level, unshare_cmd, hide)):
+        if _probe(level, unshare_cmd, hide, solution, tmp_parent or _tmp_parent(hide)):
             return level
     return None
 
@@ -90,27 +98,79 @@ def _inside(path, parent):
 
 def hidden_dirs(*dirs):
     """Каталоги, которые скрываются от run: существующие, без вложенных друг в друга
-    (вложенный уже скрыт внешним) и не содержащие каталог временных копий."""
+    (вложенный уже скрыт внешним)."""
     out = []
     for d in sorted({os.path.realpath(d) for d in dirs if d and os.path.isdir(d)}, key=len):
-        if not any(_inside(d, o) for o in out) and not _inside(_tmp_parent(), d):
+        if not any(_inside(d, o) for o in out):
             out.append(d)
     return out
 
 
-def _tmp_parent():
-    return os.path.realpath(tempfile.gettempdir())
+def _tmp_parent(hide=()):
+    """Где создавать временные каталоги run: системный временный каталог, а если он внутри
+    скрываемого (TMPDIR в репозитории) — /tmp. None — подходящего нет."""
+    for p in (tempfile.gettempdir(), "/tmp"):
+        p = os.path.realpath(p)
+        if os.path.isdir(p) and not any(_inside(p, h) for h in hide):
+            return p
+    return None
 
 
 def _run_env(tmp, hide):
-    env = {k: v for k, v in os.environ.items() if k in _ENV_KEEP or k.startswith("LC_")}
+    def hidden(v):  # значение — путь внутрь скрытого каталога
+        return v.startswith(os.sep) and any(_inside(v, h) for h in hide)
+    env = {k: v for k, v in os.environ.items()
+           if (k in _ENV_KEEP or k.startswith("LC_")) and k != "PATH" and not hidden(v)}
     # PATH без каталогов внутри prove и сценариев: и путь не выдаёт, и при изоляции
     # не ведёт в пустой каталог.
-    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "/usr/bin:/bin").split(os.pathsep)
+    env["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep)
                                   if p and not any(_inside(p, h) for h in hide))
-    env["HOME"] = os.path.join(tmp, "home")
+    env.setdefault("HOME", os.path.join(tmp, "home"))
     env["TMPDIR"] = os.path.join(tmp, "tmp")
     return env
+
+
+def _rmtree(path):
+    """Удаление, которое не останавливают каталоги без прав (решение могло сделать chmod 0):
+    сначала вернуть права каталогам сверху вниз, потом удалить."""
+    if not os.path.lexists(path):
+        return
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
+            os.chmod(path, 0o700)
+        for root, dirs, _ in os.walk(path):  # сверху вниз: права даются до захода внутрь
+            for d in dirs:
+                p = os.path.join(root, d)
+                if not os.path.islink(p):
+                    os.chmod(p, 0o700)
+    except OSError:
+        pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _copy_regular(src, dst, skip=(), links=False):
+    """Копия дерева: только каталоги и обычные файлы, при links=True — и символьные ссылки
+    как есть (в решении: .venv/bin/python — ссылка). FIFO, сокеты, устройства и нечитаемые
+    файлы пропускаются, а не роняют копирование."""
+    os.makedirs(dst, exist_ok=True)
+    try:
+        names = os.listdir(src)
+    except OSError:
+        return
+    for n in names:
+        s, d = os.path.join(src, n), os.path.join(dst, n)
+        if n == ".git" or any(_inside(s, k) for k in skip):
+            continue
+        try:
+            st = os.lstat(s)
+            if stat.S_ISDIR(st.st_mode):
+                _copy_regular(s, d, skip, links)
+            elif stat.S_ISREG(st.st_mode):
+                shutil.copy2(s, d)
+            elif stat.S_ISLNK(st.st_mode) and links:
+                os.symlink(os.readlink(s), d)
+        except OSError:
+            pass
 
 
 def _kill_group(pid):
@@ -140,42 +200,50 @@ def _launcher(run_path):
     return ["sh", run_path]
 
 
-def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd=None, level=None, hide=()):
+def run_solution(solution, scenario_dir, workdir, timeout, unshare_cmd=None, level=None, hide=(),
+                 tmp_parent=None, source=None):
     """Запускает run на сценарии. Возвращает (status, info):
     ("ok", ""), ("exit", текст), ("timeout", текст), ("missing", текст).
 
     Решение не видит каталог сценария: run получает копии только site.json и telemetry.jsonl,
     пустой --out и свою копию решения как рабочий каталог — всё во временном каталоге вне
     prove, который удаляется после запуска. Выход и stdout/stderr затем копируются в workdir.
-    level — уровень изоляции (sandbox_level), hide — каталоги, скрываемые при SANDBOX_FULL."""
+    level — уровень изоляции (sandbox_level), hide — каталоги, скрываемые при SANDBOX_FULL;
+    source — откуда копировать решение (общая копия на быстром диске), по умолчанию solution."""
     run_src = os.path.join(solution, "run")
     if not os.path.isfile(run_src):
         return "missing", f"в решении нет файла run ({run_src})"
     # Чистая рабочая папка: файлы прошлого прогона не должны подменять пустой выход.
-    shutil.rmtree(workdir, ignore_errors=True)
+    _rmtree(workdir)
     os.makedirs(workdir)
-    tmp = tempfile.mkdtemp(prefix="prove-run-", dir=_tmp_parent())
+    tmp = tempfile.mkdtemp(prefix="prove-run-", dir=tmp_parent or _tmp_parent(hide))
     try:
-        return _run_isolated(solution, scenario_dir, tmp, timeout, unshare_cmd, level, hide)
+        try:
+            return _run_isolated(solution, source or solution, scenario_dir, tmp, timeout,
+                                 unshare_cmd, level, hide)
+        finally:
+            _collect(tmp, workdir)
     finally:
-        _collect(tmp, workdir)
-        shutil.rmtree(tmp, ignore_errors=True)
+        _rmtree(tmp)
 
 
-def _run_isolated(solution, scenario_dir, tmp, timeout, unshare_cmd, level, hide):
+def _run_isolated(solution, source, scenario_dir, tmp, timeout, unshare_cmd, level, hide):
     inp, out, sol = (os.path.join(tmp, n) for n in ("in", "out", "sol"))
     for n in ("in", "out", "home", "tmp"):
         os.makedirs(os.path.join(tmp, n))
     for n in ("site.json", "telemetry.jsonl"):
         shutil.copyfile(os.path.join(scenario_dir, n), os.path.join(inp, n))
-    # Своя копия решения на каждый сценарий: параллельные запуски не делят рабочий каталог,
-    # а `..` от него не ведёт в каталог, где лежит исходное решение.
-    shutil.copytree(solution, sol, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    # Своя копия решения на каждый сценарий: параллельные запуски не делят рабочий каталог.
+    # В копию не идут скрываемые каталоги внутри решения (например, --out prove) и
+    # специальные файлы. При SANDBOX_FULL копия монтируется по исходному пути решения.
+    _copy_regular(source, sol, links=True,
+                  skip=[h for h in hide if _inside(h, source) and not _inside(source, h)])
     cmd = _launcher(os.path.join(sol, "run")) + [
         "--config", os.path.join(inp, "site.json"),
         "--input", os.path.join(inp, "telemetry.jsonl"),
         "--out", out]
-    cmd = _sandbox_cmd(level, unshare_cmd, hide) + cmd if unshare_cmd else cmd
+    if unshare_cmd:
+        cmd = _sandbox_cmd(level, unshare_cmd, hide, os.path.realpath(solution), sol) + cmd
     with open(os.path.join(tmp, "run.stdout"), "wb") as so, \
             open(os.path.join(tmp, "run.stderr"), "wb") as se:
         try:
@@ -196,13 +264,16 @@ def _run_isolated(solution, scenario_dir, tmp, timeout, unshare_cmd, level, hide
 
 
 def _collect(tmp, workdir):
-    """Выход run и его stdout/stderr — из временного каталога в workdir (до удаления tmp)."""
-    out = os.path.join(tmp, "out")
-    if os.path.isdir(out):
-        shutil.copytree(out, workdir, symlinks=True, dirs_exist_ok=True)
-    for n in ("run.stdout", "run.stderr"):
-        if os.path.isfile(os.path.join(tmp, n)):
-            shutil.copyfile(os.path.join(tmp, n), os.path.join(workdir, n))
+    """Выход run и его stdout/stderr — из временного каталога в workdir (до удаления tmp).
+    Берутся только каталоги и обычные файлы: prove читает выход вне изоляции, поэтому по
+    ссылкам не идёт, а FIFO и нечитаемые файлы пропускает (их нет — значит, нет и выхода)."""
+    try:
+        _copy_regular(os.path.join(tmp, "out"), workdir)
+        for n in ("run.stdout", "run.stderr"):
+            if os.path.isfile(os.path.join(tmp, n)):
+                shutil.copyfile(os.path.join(tmp, n), os.path.join(workdir, n))
+    except OSError:
+        pass
 
 
 def _stderr_tail(workdir):
@@ -243,8 +314,15 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
     jobs = jobs or cpu_count()
     # Скрываем от run всё, где лежат ответы или из чего их можно получить: prove с генератором,
     # каталог сценариев, исходное решение и каталог результатов (копия для LLM).
-    hide = hidden_dirs(PROVE_ROOT, scenarios_dir, solution, out_dir)
-    level = sandbox_level(unshare_cmd, hide)
+    # Исходное решение не скрываем, а закрываем его копией (см. _HIDE_SCRIPT).
+    hide = hidden_dirs(PROVE_ROOT, scenarios_dir, out_dir)
+    tmp_parent = _tmp_parent(hide)
+    level = sandbox_level(unshare_cmd, hide, solution, tmp_parent)
+    if tmp_parent is None:  # временный каталог негде создать вне скрываемых: скрыть их нельзя
+        tmp_parent, hide_failed = os.path.realpath(tempfile.gettempdir()), True
+        level = SANDBOX_NET if level == SANDBOX_FULL else level
+    else:
+        hide_failed = False
     results = [None] * len(scenarios)
 
     def one(i):
@@ -261,7 +339,8 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
             return
         workdir = os.path.join(out_dir, "work", name)
         t0 = time.monotonic()
-        state, info = run_solution(solution, d, workdir, timeout, unshare_cmd, level, hide)
+        state, info = run_solution(solution, d, workdir, timeout, unshare_cmd, level, hide,
+                                   tmp_parent, master)
         log(f"{name}: {state} за {time.monotonic() - t0:.1f} с")
         if state == "ok":
             try:
@@ -290,12 +369,25 @@ def run_scenarios(solution, scenarios_dir, out_dir, *, start_deadline, timeout=6
             name = exp["scenario"] if exp else os.path.basename(d)
             results[i] = _scenario_error(ids, f"{type(e).__name__}: {e}", name, WHY_PROVE)
 
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(safe, range(len(scenarios))))
+    # Общая копия решения на быстром диске: копии для сценариев делаются из неё, а не из
+    # исходного каталога (на /mnt/<диск> в WSL одна копия решения — около 1,5 с).
+    master = tempfile.mkdtemp(prefix="prove-sol-", dir=tmp_parent)
+    try:
+        # пропускаются только скрываемые каталоги внутри решения (--out prove, сценарии),
+        # а не те, внутри которых лежит само решение (solutions/ внутри каталога prove)
+        _copy_regular(solution, master, links=True,
+                      skip=[h for h in hide if _inside(h, solution) and not _inside(solution, h)])
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(safe, range(len(scenarios))))
+    finally:
+        _rmtree(master)
 
     flat = [c for r in results for c in r]
     if unshare_cmd and level != SANDBOX_FULL:
-        what = ("unshare -rnmpf недоступен (монтирование в пространстве имён не сработало): сеть "
+        what = ("временный каталог run можно создать только внутри каталога prove или "
+                "сценариев (TMPDIR): сеть отключена, но каталоги видны решению по абсолютному пути"
+                if hide_failed and level == SANDBOX_NET else
+                "unshare -rnmpf недоступен (монтирование в пространстве имён не сработало): сеть "
                 "отключена, но каталоги prove и сценариев видны решению по абсолютному пути"
                 if level == SANDBOX_NET else
                 "unshare -rn недоступен (нет user namespaces): сценарии запущены без изоляции "

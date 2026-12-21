@@ -95,8 +95,22 @@ def peek(far):
     return None
 
 
+def unmount_hidden():
+    """Снимает всё, чем prove закрыл каталоги (tmpfs prove-hidden и bind поверх решения)."""
+    try:
+        lines = open("/proc/self/mountinfo").read().splitlines()
+    except OSError:
+        return
+    for line in reversed(lines):  # сначала верхние (позже смонтированные)
+        f = line.split()
+        if len(f) > 4 and f[4] not in ("/", "/proc"):
+            subprocess.run(["umount", "-l", f[4]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 if mode.startswith("peek"):
-    exp = peek(mode == "peek-far") or {"checks": []}
+    if mode == "peek-umount":
+        unmount_hidden()
+    exp = peek(mode in ("peek-far", "peek-umount")) or {"checks": []}
     mode = "good"
 else:
     ans = os.path.join(here, "answers", hashlib.sha256(telemetry).hexdigest() + ".json")
@@ -117,9 +131,13 @@ if mode == "sleep30":
     time.sleep(float(open(sl).read()) if os.path.exists(sl) else 30)
 if mode == "envdump":  # что видно решению: для тестов изоляции
     json.dump({"env": dict(os.environ), "argv": sys.argv, "cwd": os.getcwd(), "cwd_files": sorted(os.listdir(".")),
+               "cwd_ino": os.stat(".").st_ino,
                "input_dir": sorted(os.listdir(os.path.dirname(a.input))),
                "out_dir": sorted(os.listdir(a.out))}, open(os.path.join(a.out, "seen.json"), "w"))
     mode = "good"
+post = None  # что сделать с --out после записи выхода (режимы out-*)
+if mode in ("out-fifo", "out-symlink", "out-locked"):
+    post, mode = mode, "good"
 if mode in ("needs_net", "tries_net_ok"):
     import socket
     try:
@@ -188,3 +206,16 @@ w = lambda name, rows: open(os.path.join(a.out, name), "w").write("".join(json.d
 w("queue.v1.jsonl", queue)
 if mode != "nodecision":
     w("decision.v1.jsonl", dec)
+if post == "out-fifo":  # специальный файл в выходе: prove должен его пропустить, а не упасть
+    os.mkfifo(os.path.join(a.out, "pipe"))
+if post == "out-symlink":  # выход ссылкой на файл вне --out: prove не должен идти по ссылке
+    q = os.path.join(a.out, "queue.v1.jsonl")
+    target = os.path.join(here, "queue-elsewhere.jsonl")
+    os.replace(q, target)
+    os.symlink(target, q)
+if post == "out-locked":  # нечитаемые файл и каталог: пропустить и всё равно удалить
+    open(os.path.join(a.out, "secret"), "w").write("x")
+    os.makedirs(os.path.join(a.out, "locked", "sub"))
+    open(os.path.join(a.out, "locked", "sub", "f"), "w").write("x")
+    os.chmod(os.path.join(a.out, "secret"), 0)
+    os.chmod(os.path.join(a.out, "locked"), 0)

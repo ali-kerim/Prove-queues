@@ -355,19 +355,131 @@ class Isolation(Base):
                 self.assertEqual(seen["input_dir"], ["site.json", "telemetry.jsonl"])
                 self.assertEqual(seen["out_dir"], [])
                 self.assertEqual([k for k in seen["env"] if k.startswith("PROVE")], [])
+                # путь решения не запрещён: при полной изоляции копия смонтирована по исходному
+                # пути и run работает оттуда (решение может ссылаться на себя абсолютным путём)
                 text = json.dumps([seen["env"], seen["argv"], seen["cwd"]])
-                for path in (scen, sol, ROOT, self.out_dir):
+                for path in (scen, ROOT, self.out_dir):
                     self.assertNotIn(path, text)
+                self.assertNotIn("PROVE_SECRET_PATH", seen["env"])
 
     def test_parallel_runs_have_own_dirs_and_are_cleaned(self):
         s = self.scenarios(copies=4)
         runtmp = self.runtmp()
         v = self.prove("envdump", scenarios=s, env={"PROVE_JOBS": "4", "TMPDIR": runtmp})
         self.assertAccept(v)
-        cwds = {self.seen(f"tz-copy-{i:02d}")["cwd"] for i in range(4)}
-        self.assertEqual(len(cwds), 4)
-        self.assertTrue(all(c.startswith(runtmp) for c in cwds), cwds)
+        # путь у всех может быть один (копия смонтирована по исходному пути), каталоги — разные
+        inos = {self.seen(f"tz-copy-{i:02d}")["cwd_ino"] for i in range(4)}
+        self.assertEqual(len(inos), 4)
         self.assertEqual(os.listdir(runtmp), [])
+
+    def assertNoProveError(self, v):
+        self.assertFalse([c for c in v["checks"] if "ошибка сценария/prove" in c["detail"]], v)
+
+    def test_peek_umount_rejected(self):
+        # Ревью PR #47, находка 1: решение снимало tmpfs prove командой umount и читало ответ.
+        if not sandbox_full():
+            self.skipTest("unshare -rnmpf с монтированием недоступен")
+        sol = self.solution("peek-umount")
+        with open(os.path.join(sol, "known_paths"), "w") as f:
+            f.write(f"{self.scenarios()}\n{ROOT}\n")
+        self.assertReject(self.prove("peek-umount", sol=sol), "Q-WAIT:tz-example:after-occupant")
+
+    def test_special_files_in_out_skipped_and_cleaned(self):
+        # Находка 2: FIFO или нечитаемый файл в --out ронял сбор выхода — сценарий шёл как
+        # «ошибка prove» (не проверено), временный каталог оставался.
+        for mode in ("out-fifo", "out-locked"):
+            with self.subTest(mode=mode):
+                runtmp = self.runtmp()
+                v = self.prove(mode, env={"TMPDIR": runtmp})
+                self.assertAccept(v)
+                self.assertNoProveError(v)
+                self.assertEqual(os.listdir(runtmp), [])
+
+    def test_symlink_in_out_not_followed(self):
+        # выход ссылкой: prove читает выход вне изоляции, поэтому по ссылкам не идёт
+        v = self.prove("out-symlink")
+        self.assertReject(v, "Q-WAIT:tz-example:after-occupant")
+        self.assertNoProveError(v)
+
+    def test_special_file_in_solution_skipped(self):
+        # Находка 3: FIFO в решении ронял копирование решения
+        sol = self.solution("good")
+        os.mkfifo(os.path.join(sol, "pipe"))
+        v = self.prove("good", sol=sol)
+        self.assertAccept(v)
+        self.assertNoProveError(v)
+
+    def test_solution_inside_prove_dir_is_copied(self):
+        # решение внутри скрываемого каталога prove (как solutions/*) копируется целиком:
+        # скрытие не должно вырезать само решение
+        v = self.prove("x", sol=os.path.join(ROOT, "solutions", "good"),
+                       out=os.path.join(self.tmp, "o-in"))
+        self.assertAccept(v)
+
+    def test_symlinks_in_solution_kept(self):
+        # как .venv/bin/python: ссылки внутри решения копируются как ссылки, а не пропускаются
+        sol = self.src_solution()
+        os.rename(os.path.join(sol, "src"), os.path.join(sol, "real-src"))
+        os.symlink("real-src", os.path.join(sol, "src"))
+        self.assertAccept(self.prove("good", sol=sol))
+
+    def test_out_inside_solution_not_copied(self):
+        # Находка 3: --out внутри решения не попадает в копию для run
+        sol = self.solution("envdump")
+        v = self.prove("envdump", sol=sol, out=os.path.join(sol, "result"))
+        self.assertAccept(v)
+        self.assertNotIn("result", self.seen()["cwd_files"])
+
+    def test_solution_refers_to_itself_by_absolute_path(self):
+        # Находка 4: корректное решение со ссылкой на себя по абсолютному пути (как shebang
+        # в .venv) не должно ломаться; при полной изоляции запись по этому пути идёт в копию.
+        full = sandbox_full()
+        for env in ({}, {"PROVE_UNSHARE": ""}):
+            with self.subTest(env=env):
+                d = os.path.join(self.tmp, f"sol-abs{len(env)}")
+                os.makedirs(os.path.join(d, "src"))
+                shutil.copy(os.path.join(FAKE, "run"), os.path.join(d, "src", "main.py"))
+                with open(os.path.join(d, "src", "mode"), "w") as f:
+                    f.write("good")
+                with open(os.path.join(d, "run"), "w") as f:
+                    f.write(f'#!/bin/sh\ntouch "{d}/written-by-run"\nexec python3 "{d}/src/main.py" "$@"\n')
+                os.chmod(os.path.join(d, "run"), 0o755)
+                v = self.prove("good", sol=d, env=env, out=os.path.join(self.tmp, f"o-abs{len(env)}"))
+                self.assertAccept(v)
+                if full and not env:
+                    self.assertFalse(os.path.exists(os.path.join(d, "written-by-run")))
+
+    def test_env_keeps_home_and_venv_but_not_hidden_paths(self):
+        # Находка 4: настоящий HOME (зависимости pip --user) и VIRTUAL_ENV передаются,
+        # но переменная, ведущая в скрытый каталог, — нет.
+        scen = self.scenarios()
+        self.prove("envdump", env={"VIRTUAL_ENV": "/opt/venv-x"}, out=os.path.join(self.tmp, "o1"),
+                   sol=self.solution("envdump", name="e1"))
+        seen = self.seen()["env"]
+        self.assertEqual(seen.get("HOME"), os.environ.get("HOME"))
+        self.assertEqual(seen.get("VIRTUAL_ENV"), "/opt/venv-x")
+        self.prove("envdump", env={"VIRTUAL_ENV": os.path.join(scen, "venv")},
+                   out=os.path.join(self.tmp, "o2"), sol=self.solution("envdump", name="e2"))
+        self.assertNotIn("VIRTUAL_ENV", self.seen()["env"])
+
+    def test_tmpdir_inside_hidden_dir_falls_back_to_tmp(self):
+        # Находка 5: TMPDIR внутри скрываемого каталога раньше молча оставлял его открытым
+        scen = self.scenarios()
+        td = os.path.join(scen, "zz-tmp")
+        os.makedirs(td)
+        sol = self.solution("peek-far")
+        with open(os.path.join(sol, "known_paths"), "w") as f:
+            f.write(f"{scen}\n")
+        v = self.prove("peek-far", sol=sol, env={"TMPDIR": td})
+        self.assertEqual(os.listdir(td), [])
+        if sandbox_full():
+            self.assertReject(v, "Q-WAIT:tz-example:after-occupant")
+            self.assertNotIn("RUN-EXIT:sandbox", [c["id"] for c in v["checks"]])
+
+    def test_tmp_parent_inside_every_hidden_dir_is_none(self):
+        from proof.runner import _tmp_parent
+        self.assertIsNone(_tmp_parent(["/"]))
+        self.assertIsNotNone(_tmp_parent([os.path.join(self.tmp, "x")]))
 
     def test_net_only_sandbox_warns_about_files(self):
         # unshare, у которого работает только -rn (монтирование запрещено)
