@@ -1,0 +1,2 @@
+attempt1_usd: 0.082457
+retry_usd: 0.000000

@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код src/vqueue на Python; run — shell-обвязка."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vqueue/service.py:103 — consumer.subscribe([IN_TOPIC]) на telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"src/vqueue/service.py:105 — бесконечный while True в цикле консьюмера."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"engine.py:40,47 отдаёт decision.v1 с ключом unit uuid и queue.v1 с ключом station; service.py:128 публикует их в Kafka."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:100 group.id задан, есть main и запуск python -m vqueue.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"offline.py:163 и service.py:123 вызывают один и тот же engine.handle."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся только из ts (fromtimestamp(ts) в iso); часы компьютера не используются."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Офсеты фиксируются в транзакции вместе с выходами (service.py:130-132) после обработки пачки."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется снимком в changelog-топик vq.state.v1 и восстанавливается при старте (service.py:98)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"json.loads в message.py:200 внутри try, плюс engine.handle в try/except в service.py:123-126; цикл продолжается."}
+]}

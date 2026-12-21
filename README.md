@@ -79,7 +79,7 @@ cat out/good/summary.txt   # код выхода 0 и при accept, и при r
 | `tests/` | тесты `prove` (`python3 -m unittest discover -s tests`, нужен Python 3.11+) |
 | `CALIBRATION.md` | измерение `prove` на 26 решениях |
 | `example-out/` | результат `prove` на одной копии с дефектом |
-| `calibration-raw/` | сырой вывод калибровки для копий `defect-k01…k05`; `quote-round/` — круг после правки формата fail (фрагмент `quote`) |
+| `calibration-raw/` | сырой вывод калибровки для копий `defect-k01…k05`; `quote-round*/` — круги после правки формата fail (фрагмент `quote`); `final-round-1/`, `final-round-2/` — круги на финальном коде (31 сценарий) |
 
 ## Работа с ИИ
 

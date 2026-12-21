@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:44 — консьюмер подписан на telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:46 — бесконечный while True, остановка по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:62-64 публикует топики и ключи из engine: queue.v1 с station_uuid, decision.v1 с unit_uuid (engine.py:216, 233)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:36 задан group.id, есть main и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.py:101 и сервис service.py:56 вызывают engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time используется только для форматирования iso(t)."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"service.py:65-69 — flush публикации, затем синхронный commit после обработки пачки."},
+{"id":"angle-restart.md:state-lost","status":"fail","ref":"src/vq/service.py:32","quote":"engine = make_engine(site)","detail":"Состояние Engine только в памяти; snapshot()/restore() нигде не вызываются, а консьюмер с group.id и ручным commit продолжает с закоммиченного offset (auto.offset.reset=earliest не срабатывает). После рестарта отметки рекомендаций и занятость станций теряются."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"service.py:55-60 — handle_raw в try/except Exception, сообщение пропускается, цикл продолжается."}
+]}

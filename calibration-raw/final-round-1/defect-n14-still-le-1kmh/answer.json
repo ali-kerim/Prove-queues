@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:129 — consumer.subscribe([IN_TOPIC]) с telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:132 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:152 — producer.produce(topic, key=key); engine даёт queue.v1 с station_uuid и decision.v1 с unit_uuid."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"group.id задан (service.py:114), запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file и сервис оба зовут engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now); time используется только для форматирования gmtime(t)."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Ручной commit (service.py:159) после обработки и producer.flush()."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок state.json и восстанавливается при старте, иначе чтение с начала."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"handle_raw обёрнут в try/except Exception (service.py:141-146), цикл продолжается."}
+]}

@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:129 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"src/vq/service.py:132 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:152 producer.produce(topic, key=key); engine отдаёт queue.v1 с ключом station_uuid (engine.py:219) и decision.v1 с ключом unit_uuid (engine.py:~233)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:114 задан group.id, есть main() и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file зовёт engine.handle_raw, как и консьюмер (service.py:142)."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time используется только для форматирования iso(). Сомнение вне списка: engine.py:186 свежесть считается как now - last_ts >= fresh_s, а на engine.py:232 — строго >; возможна несогласованность на границе 30 с, но это не про часы компьютера."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"service.py:159 commit после обработки и producer.flush(), автокоммит выключен."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется снимком в файл (service.py:86) и восстанавливается при старте (service.py:106); без снимка чтение с начала."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"engine.py:80 json.loads в try/except ValueError, плюс except Exception в service.py:143."}
+]}

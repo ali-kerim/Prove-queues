@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vqueue — Python; run — shell-обвязка."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vqueue/service.py:103 — consumer.subscribe([IN_TOPIC]) с IN_TOPIC=telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:105 — while True без условия выхода по концу топика."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"engine.handle отдаёт (queue.v1, station) и (decision.v1, due.uuid); service.py:128 публикует через producer.produce с key."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:100 — group.id=vq-processor, есть main и запуск python -m vqueue.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"offline.py:163 и service.py:123 вызывают один и тот же Engine.handle; run запускает vqueue.offline."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (fleet.now = max(now, fix.ts)); часы компьютера не используются, datetime только форматирует ts."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Офсеты фиксируются через send_offsets_to_transaction в одной транзакции с выходами, после обработки (service.py:130)."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Снимок состояния пишется в changelog vq.state.v1 в каждой транзакции и загружается при старте (_restore, service.py:98)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"json.loads в message.py:200 внутри try с ValueError; кроме того, service.py:123 обёрнут в except Exception, цикл продолжается."}
+]}
