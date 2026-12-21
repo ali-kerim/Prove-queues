@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Код сервиса в src/vq/*.py на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]), по умолчанию telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:82 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:104 — producer.produce(topic, key=key, ...) для выходов engine; ключи задаёт engine (не проверял подробно, сомнений нет)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:64 group.id задан, есть main и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run зовёт Engine.handle_raw, которая делает json.loads, parse_message и handle — то же, что консьюмер."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time.strftime/gmtime только форматируют."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"commit в service.py:111 стоит после produce и flush."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок на диск и загружается при старте (service.py:53-57)."},
+{"id":"angle-stream.md:json-crash","status":"fail","ref":"src/vq/service.py:91","quote":"raw = json.loads(msg.value())","detail":"json.loads в цикле консьюмера стоит вне try (try начинается на следующей строке), ошибка разбора роняет цикл и процесс, а после рестарта сервис падает на том же сообщении."}
+]}

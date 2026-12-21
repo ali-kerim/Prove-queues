@@ -1,0 +1,12 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq — Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]), топик telemetry.v1 по умолчанию."},
+{"id":"SV-STREAM:static","status":"pass","detail":"src/vq/service.py:82 — while True, остановка только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:105 публикует в Kafka; engine.py:218 queue.v1 с ключом station_uuid (sid), engine.py:233 decision.v1 с ключом unit_uuid."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:64 задан group.id, есть main и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file зовёт engine.handle_raw, как и консьюмер (service.py:95)."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts сообщений (self.now = max ts); time в engine.py только форматирует iso (gmtime(t))."},
+{"id":"angle-delivery.md:commit-before-processing","status":"fail","ref":"src/vq/service.py:86","quote":"consumer.commit(offsets=[","detail":"Синхронный commit последнего offset пачки выполняется сразу после consume(), до обработки и публикации; при падении результаты пачки теряются."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется снимком в файл (_save_snapshot) и загружается при старте; чтение идёт от offset снимка или с начала."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"handle_raw обёрнут в try/except Exception (service.py:94-99), цикл продолжается."}
+]}

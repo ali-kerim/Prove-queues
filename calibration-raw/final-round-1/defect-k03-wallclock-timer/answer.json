@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код src/vq и run — на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:81 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:85 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"producer.produce(topic, key=key, ...) с TOPIC_QUEUE (ключ station_uuid, engine.py:218) и decision (ключ u.uid)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py задан group.id и есть main с запуском python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run (runner.run_file) и консьюмер оба зовут engine.handle_raw."},
+{"id":"T-EVENT:static","status":"fail","ref":"src/vq/service.py:90","quote":"engine.now = int(time.time())","detail":"При тишине в потоке время движка подменяется часами компьютера, и очереди публикуются в queue.v1 с полем at из wall-clock (_publish_queues использует self.now), а не из ts событий."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"Коммит (service.py:121) идёт после обработки и producer.flush()."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок-файл и загружается при старте (service.py:55-59), чтение идёт с offset снимка."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"engine.handle_raw вызывается в try/except Exception (service.py:103-108), цикл продолжается."}
+]}

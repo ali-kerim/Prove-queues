@@ -1,0 +1,13 @@
+{"checks": [
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код сервиса в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:79 — consumer.subscribe([IN_TOPIC]), IN_TOPIC по умолчанию telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:82 — цикл while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:101-103 — producer.produce(topic, key=key) для queue.v1 (ключ station_uuid) и decision.v1 (ключ unit_uuid) из engine."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py задаёт group.id и имеет main() с запуском через python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file и консьюмер используют один Engine.handle_raw."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время берётся из ts (self.now = максимум ts); time.gmtime в iso() только форматирует время события."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"service.py:104-111 — commit после обработки и producer.flush()."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется снимком в файл и загружается при старте (service.py:53-57, 106)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"engine.py:226-229 json.loads в try/except, плюс try/except в service.py:91-96."},
+{"id":"R-RECOMMEND-ONCE:static","status":"fail","ref":"src/vq/engine.py:293","quote":"if u.state == TO_STATION and d_st[u.own] < self.c.decision_radius_m:","detail":"Флаг u.evaluated выставляется в _decide, но нигде не проверяется: решение пересчитывается на каждое сообщение в радиусе решения, так что рекомендация за заезд может выдаваться повторно."}
+]}

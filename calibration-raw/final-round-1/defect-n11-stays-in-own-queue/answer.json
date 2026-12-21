@@ -1,0 +1,13 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код сервиса в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"src/vq/service.py:106 — consumer.subscribe([IN_TOPIC]) с IN_TOPIC=telemetry.v1."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:109 — while True без выхода по концу топика."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:129 — producer.produce(topic, key=key); engine даёт ключ station_uuid для queue.v1 и unit_uuid для decision.v1."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"group.id задан (service.py:91), точка входа python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run через runner.run_file зовёт engine.handle_raw, как и консьюмер."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время только из ts сообщений (self.now); time.gmtime используется лишь для форматирования ts."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"commit выполняется после обработки и producer.flush()."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется снимком в файл и загружается при старте (service.py:80-84)."},
+{"id":"angle-stream.md:json-crash","status":"pass","detail":"json.loads в try/except (engine.py:79-82), плюс широкий except в цикле консьюмера."},
+{"id":"Q-QUEUE-MEMBERSHIP:static","status":"fail","ref":"src/vq/engine.py:250","quote":"u.qst = u.own","detail":"После рекомендации eta считается до целевой станции, но машина остаётся в очереди своей станции (qst=own; то же в строке 136 при каждом сообщении), а не встаёт в очередь рекомендованной."}
+]}

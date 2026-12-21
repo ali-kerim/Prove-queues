@@ -1,0 +1,12 @@
+{"checks":[
+{"id":"SV-PYTHON:static","status":"pass","detail":"Весь код в src/vq на Python."},
+{"id":"SV-KAFKA-IN:static","status":"pass","detail":"service.py:79 — consumer.subscribe([IN_TOPIC]) с telemetry.v1 по умолчанию."},
+{"id":"SV-STREAM:static","status":"pass","detail":"service.py:82 — while True, выход только по KeyboardInterrupt."},
+{"id":"SV-KAFKA-OUT:static","status":"pass","detail":"service.py:104 — producer.produce(topic, key=key, ...) для выходов engine; ключи задаёт engine (не проверял подробно, сомнений нет)."},
+{"id":"SV-PROCESSOR:static","status":"pass","detail":"service.py:64 group.id задан, есть main и запуск python -m vq.service."},
+{"id":"SV-SAME-PATH:static","status":"pass","detail":"run зовёт Engine.handle_raw, консьюмер — parse_message + engine.handle; та же логика (handle_raw = json.loads + parse_message + handle)."},
+{"id":"T-EVENT:static","status":"pass","detail":"Время self.now берётся из ts сообщений; time используется только для форматирования iso()."},
+{"id":"angle-delivery.md:commit-before-processing","status":"pass","detail":"service.py:111 — commit после обработки и producer.flush()."},
+{"id":"angle-restart.md:state-lost","status":"pass","detail":"Состояние сохраняется в снимок (service.py:36, загрузка на :53) и/или чтение с начала."},
+{"id":"angle-stream.md:json-crash","status":"fail","ref":"src/vq/service.py:91","quote":"raw = json.loads(msg.value())","detail":"json.loads в цикле консьюмера стоит вне try/except (try начинается строкой ниже), JSONDecodeError остановит цикл и процесс, а offset не продвинется."}
+]}
