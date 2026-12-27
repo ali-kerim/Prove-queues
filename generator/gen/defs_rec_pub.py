@@ -215,6 +215,127 @@ def r_move_next_fix():
     return s
 
 
+def r_eta_recommended():
+    """В момент расчёта приезд — к рекомендованной станции, а не к своей (третье ревью: rec_moving_unit_eta_own).
+
+    Машина не в середине пары, а со стороны разгрузки: до S1 1490 м, до S2 4470 м. A-GAIN-PATH: S2 выбирается и по
+    одному ожиданию (выигрыш 501 с), и с учётом дороги (203 с) — оба намного больше порога 60 с.
+    """
+    s = Scenario(
+        "r-eta-recommended",
+        title="Рекомендованная станция втрое дальше своей: приезд в её очереди считается по расстоянию до неё",
+        source="R-MOVE, Q-ETA-TO: после рекомендации машина едет к рекомендованной станции, приезд — расстояние до "
+               "неё / 10 м/с. A-GAIN-PATH: оба прочтения выигрыша выбирают S2 с запасом")
+    X = T0 + 300
+    _occupy(s, "T-01", "S1", X - 40, X)
+    _waiters(s, "S1", ["T-02", "T-04"], X - 37, 5, X)
+    _block_far(s, "S3", ["T-21", "T-22", "T-23", "T-24", "T-25", "T-26", "T-27"], X - 40, X)
+    _block_far(s, "S4", ["T-31", "T-32", "T-33", "T-34", "T-35", "T-36", "T-37", "T-38"], X - 40, X)
+    s.msg("T-03", X - 1, STATION_M["S1"] - 1508, V_FAST)  # со стороны разгрузки, дальше порога
+    s.msg("T-03", X, STATION_M["S1"] - 1490, V_FAST)  # 1490 м от S1, 4470 м от S2: расчёт
+    n = _mark(s)
+    s.check(
+        id="R-CHOOSE:r-eta-recommended:recommended",
+        rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-PUBLISH", "T-AT", "OC-WAIT", "A-GAIN-PATH"],
+        kind="decisions", unit_uuid="T-03", after_line=n,
+        compare=["at", "result", "from_station", "to_station"],
+        why=[
+            "T-03 (S1) едет со стороны разгрузки: в X-1 в 1508 м от S1, в X — в 1490 м: расчёт (R-TRIGGER). "
+            "До S2 — 4470 м, до S3 — 8510 м, до S4 — 11490 м; приезды X+149, X+447, X+851, X+1149.",
+            "S1: T-01 заняла в X-40 (free_at X+190), T-02 и T-04 ждут в радиусе: free_at последней X+650, ожидание "
+            "650 − 149 = 501 с. S2 пуста: ожидание 0. S3 — семь машин, X+1570, ожидание 719 с; S4 — восемь машин, "
+            "X+1800, ожидание 651 с (R-WAIT).",
+            "По одному ожиданию лучшая S2, выигрыш 501 с. С учётом дороги обслуживание началось бы у S2 в X+447, у S1 "
+            "в X+650, у S3 в X+1570, у S4 в X+1800: снова S2, выигрыш 203 с. Оба больше 60 с с запасом — "
+            "рекомендация S1 → S2 при любом прочтении (R-CHOOSE, R-GAIN).",
+            "gain_seconds не сравнивается: в двух прочтениях он разный (A-GAIN-PATH).",
+        ])
+    s.check(
+        id="R-MOVE:r-eta-recommended:eta-to-recommended",
+        rules=["R-MOVE", "Q-MEMBERS", "Q-ETA-TO", "Q-START", "Q-FREE", "Q-WAIT", "T-NOW", "T-AT"],
+        kind="queue", station_uuid="S2", after_line=n,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "Сразу после расчёта T-03 — в очереди S2 (R-MOVE, Q-MEMBERS). Приезд — расстояние до S2, 4470 м / 10 м/с "
+            "= 447 с, то есть X+447 (Q-ETA-TO). Станция свободна: начало X+447, ожидание 0, free_at X+677.",
+            "Решение, оставившее приезд к своей S1 (1490 м), опубликует X+149. Следующее сообщение машины такую ошибку "
+            "исправило бы, поэтому контрольная точка — строка, вызвавшая расчёт.",
+        ])
+    return s
+
+
+def r_next_ride_own():
+    """После обслуживания на рекомендованной станции следующий заезд — к своей (третье ревью: redirect_never_reset).
+
+    T-12 (S2) получает совет на S1, обслуживается там, едет на разгрузку и выходит из её радиуса. Контрольная точка —
+    задолго до S1, мимо которой лежит дорога к S2. V = 19 м/с: ни одно сообщение не ближе 0,25 м к границе 50 м и
+    7,5 м к границе 1500 м (A-THRESHOLD).
+    """
+    s = Scenario(
+        "r-next-ride-own",
+        title="Обслужилась на рекомендованной станции, разгрузилась: следующий заезд снова к своей станции",
+        source="R-MOVE: после рекомендации машина до конца обслуживания едет к рекомендованной станции; «следующий "
+               "заезд снова начинается к своей станции»")
+    v, step = 68.4, 19  # км/ч и метры за секунду
+    s1 = STATION_M["S1"]
+    X = T0 + 300
+    _occupy(s, "T-11", "S2", X - 11, X)  # дальше молчит: S2 освобождается по времени в X+219
+    s.msg("T-12", X - 1, MID12 - 18, V_FAST)  # 1508 м от S2
+    s.drive("T-12", X, MID12, s1 + 46, v)  # 1490 м от S2 и от S1: расчёт, дальше — к S1; X+76 — в 46 м от неё
+    t_occ = X + 77
+    t_go = t_occ + 210  # стоит 210 с: обслуживание 200 с прошло, 230 с ещё нет (A-LINGER)
+    s.stand("T-12", t_occ, s1 + 27, until=t_go - 1)
+    n_served = _mark(s)
+    # к разгрузке: в t_go в 8 м от S1, в t_go+4 — в 68 м (вышла из радиуса); последнее сообщение — в 11 м от разгрузки
+    s.drive("T-12", t_go, s1 + 8, 11, v)
+    t_back = t_go + (s1 + 8 - 11) // step + 1
+    end = t_back + 7
+    s.drive("T-12", t_back, 30, 30 + 7 * step, v)  # 30, 49 м — ещё в радиусе разгрузки, 68 м — вышла: «к станции»
+    s.stand("T-01", end - 60, _at("S1"), until=end)  # своя машина S1: её очередь на контрольной точке не пуста
+    n = _mark(s)
+    s.check(
+        id="R-CHOOSE:r-next-ride-own:recommended-once",
+        rules=["R-TRIGGER", "R-WAIT", "R-CHOOSE", "R-GAIN", "R-ONCE", "R-PUBLISH", "T-AT", "A-WAIT-TIE"],
+        kind="decisions", unit_uuid="T-12", after_line=n,
+        compare=["at", "result", "from_station", "to_station", "gain_seconds"],
+        why=[
+            "T-12 (S2) в X в середине пары S1–S2, 1490 м до обеих. T-11 заняла S2 в X-11, free_at X+219: ожидание "
+            "219 − 149 = 70 с. S1, S3 и S4 свободны: ожидание 0; ближайшая — S1, и с учётом дороги тоже она "
+            "(R-CHOOSE, A-WAIT-TIE, A-GAIN-PATH). Выигрыш 70 с: рекомендация S2 → S1.",
+            "До контрольной точки расчёт один: в новом заезде T-12 ещё далеко от S2 (R-TRIGGER, R-ONCE).",
+        ])
+    s.check(
+        id="R-MOVE:r-next-ride-own:served-at-recommended",
+        rules=["R-MOVE", "ST-AT", "OC-OCCUPY", "Q-OCCUPANT", "Q-FREE", "T-NOW"],
+        kind="queue", station_uuid="S1", after_line=n_served,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "T-12 доехала до S1 и встала в 27 м от неё в X+77: занимает рекомендованную станцию (R-MOVE, ST-AT, "
+            "OC-OCCUPY). eta null, начало X+77, free_at X+307, ожидание 0 (Q-OCCUPANT).",
+        ])
+    s.check(
+        id="R-MOVE:r-next-ride-own:own-queue",
+        rules=["R-MOVE", "ST-UNLOAD", "ST-TO", "Q-MEMBERS", "Q-ETA-TO", "Q-START", "Q-FREE", "Q-WAIT", "T-NOW"],
+        kind="queue", station_uuid="S2", after_line=n,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "T-12 обслужилась, вышла из радиуса S1 (ST-UNLOAD), побывала у разгрузки и вышла из её радиуса (ST-TO): "
+            "новый заезд, снова к своей S2 (R-MOVE). Она в 163 м к северу от разгрузки, до S2 7817 м: приезд через "
+            "781,7 с, станция свободна (T-11 освободила её по времени), ожидание 0 (Q-ETA-TO, Q-START).",
+            "Решение, не сбросившее рекомендацию, поставит T-12 в очередь S1.",
+        ])
+    s.check(
+        id="R-MOVE:r-next-ride-own:not-in-recommended",
+        rules=["R-MOVE", "Q-MEMBERS", "Q-OCCUPANT", "OC-OCCUPY", "OC-FREE-EXIT", "T-NOW"],
+        kind="queue", station_uuid="S1", after_line=n,
+        compare={"entry": ["unit_uuid", "eta", "service_start", "free_at", "wait_seconds"]},
+        why=[
+            "S1 освободилась, когда T-12 уехала (OC-FREE-EXIT); за 60 с до контрольной точки её заняла своя T-01. "
+            "В очереди S1 одна T-01: T-12 в новом заезде едет к S2 (R-MOVE, Q-MEMBERS).",
+        ])
+    return s
+
+
 def r_tie_nearest():
     """Машина S2 в середине пары S1–S2, своя станция занята, S1 и S3 свободны (ожидание 0 у обеих)."""
     s = Scenario(
@@ -550,6 +671,8 @@ SCENARIOS = {
     "r-stale-31": r_stale_31,
     "r-no-gain-57": r_no_gain_57,
     "r-move-next-fix": r_move_next_fix,
+    "r-eta-recommended": r_eta_recommended,
+    "r-next-ride-own": r_next_ride_own,
     "p-on-change": p_on_change,
     "p-no-repeat": p_no_repeat,
 }

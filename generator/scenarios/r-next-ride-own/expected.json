@@ -1,0 +1,185 @@
+{
+  "format": 1,
+  "scenario": "r-next-ride-own",
+  "title": "Обслужилась на рекомендованной станции, разгрузилась: следующий заезд снова к своей станции",
+  "source": "R-MOVE: после рекомендации машина до конца обслуживания едет к рекомендованной станции; «следующий заезд снова начинается к своей станции»",
+  "site": "base",
+  "checks": [
+    {
+      "id": "R-CHOOSE:r-next-ride-own:recommended-once",
+      "rules": [
+        "R-TRIGGER",
+        "R-WAIT",
+        "R-CHOOSE",
+        "R-GAIN",
+        "R-ONCE",
+        "R-PUBLISH",
+        "T-AT",
+        "A-WAIT-TIE"
+      ],
+      "kind": "decisions",
+      "unit_uuid": "T-12",
+      "after_line": 633,
+      "checkpoint": "2026-09-15T12:14:18Z",
+      "compare": [
+        "at",
+        "result",
+        "from_station",
+        "to_station",
+        "gain_seconds"
+      ],
+      "tolerance_s": 4.89,
+      "tolerance_why": "2 с + 0,2 % × 1447 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-12 (14470 м / 10 м/с)",
+      "expect": [
+        {
+          "unit_uuid": "T-12",
+          "at": "2026-09-15T12:05:00Z",
+          "result": "recommended",
+          "from_station": "S2",
+          "to_station": "S1",
+          "gain_seconds": 70
+        }
+      ],
+      "why": [
+        "T-12 (S2) в X в середине пары S1–S2, 1490 м до обеих. T-11 заняла S2 в X-11, free_at X+219: ожидание 219 − 149 = 70 с. S1, S3 и S4 свободны: ожидание 0; ближайшая — S1, и с учётом дороги тоже она (R-CHOOSE, A-WAIT-TIE, A-GAIN-PATH). Выигрыш 70 с: рекомендация S2 → S1.",
+        "До контрольной точки расчёт один: в новом заезде T-12 ещё далеко от S2 (R-TRIGGER, R-ONCE)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-next-ride-own:served-at-recommended",
+      "rules": [
+        "R-MOVE",
+        "ST-AT",
+        "OC-OCCUPY",
+        "Q-OCCUPANT",
+        "Q-FREE",
+        "T-NOW"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 300,
+      "checkpoint": "2026-09-15T12:09:46Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:09:46Z",
+        "queue": [
+          {
+            "unit_uuid": "T-12",
+            "eta": null,
+            "service_start": "2026-09-15T12:06:17Z",
+            "free_at": "2026-09-15T12:10:07Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "T-12 доехала до S1 и встала в 27 м от неё в X+77: занимает рекомендованную станцию (R-MOVE, ST-AT, OC-OCCUPY). eta null, начало X+77, free_at X+307, ожидание 0 (Q-OCCUPANT)."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-next-ride-own:own-queue",
+      "rules": [
+        "R-MOVE",
+        "ST-UNLOAD",
+        "ST-TO",
+        "Q-MEMBERS",
+        "Q-ETA-TO",
+        "Q-START",
+        "Q-FREE",
+        "Q-WAIT",
+        "T-NOW"
+      ],
+      "kind": "queue",
+      "station_uuid": "S2",
+      "after_line": 633,
+      "checkpoint": "2026-09-15T12:14:18Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 3.56,
+      "tolerance_why": "2 с + 0,2 % × 781.7 с: наибольшее время в пути среди машин, от которых зависят поля, — у T-12 (7817 м / 10 м/с)",
+      "expect": {
+        "at": "2026-09-15T12:14:18Z",
+        "queue": [
+          {
+            "unit_uuid": "T-12",
+            "eta": "2026-09-15T12:27:20Z",
+            "service_start": "2026-09-15T12:27:20Z",
+            "free_at": "2026-09-15T12:31:10Z",
+            "wait_seconds": 0
+          }
+        ]
+      },
+      "why": [
+        "T-12 обслужилась, вышла из радиуса S1 (ST-UNLOAD), побывала у разгрузки и вышла из её радиуса (ST-TO): новый заезд, снова к своей S2 (R-MOVE). Она в 163 м к северу от разгрузки, до S2 7817 м: приезд через 781,7 с, станция свободна (T-11 освободила её по времени), ожидание 0 (Q-ETA-TO, Q-START).",
+        "Решение, не сбросившее рекомендацию, поставит T-12 в очередь S1."
+      ]
+    },
+    {
+      "id": "R-MOVE:r-next-ride-own:not-in-recommended",
+      "rules": [
+        "R-MOVE",
+        "Q-MEMBERS",
+        "Q-OCCUPANT",
+        "OC-OCCUPY",
+        "OC-FREE-EXIT",
+        "T-NOW"
+      ],
+      "kind": "queue",
+      "station_uuid": "S1",
+      "after_line": 633,
+      "checkpoint": "2026-09-15T12:14:18Z",
+      "compare": {
+        "publication": [],
+        "entry": [
+          "unit_uuid",
+          "eta",
+          "service_start",
+          "free_at",
+          "wait_seconds"
+        ]
+      },
+      "tolerance_s": 2.0,
+      "tolerance_why": "2 с: от машин с расчётом по расстоянию поля не зависят (A-ROUNDING)",
+      "expect": {
+        "at": "2026-09-15T12:14:18Z",
+        "queue": [
+          {
+            "unit_uuid": "T-01",
+            "eta": null,
+            "service_start": "2026-09-15T12:13:18Z",
+            "free_at": "2026-09-15T12:17:08Z",
+            "wait_seconds": 0,
+            "exact": [
+              "wait_seconds"
+            ]
+          }
+        ]
+      },
+      "why": [
+        "S1 освободилась, когда T-12 уехала (OC-FREE-EXIT); за 60 с до контрольной точки её заняла своя T-01. В очереди S1 одна T-01: T-12 в новом заезде едет к S2 (R-MOVE, Q-MEMBERS)."
+      ]
+    }
+  ]
+}
