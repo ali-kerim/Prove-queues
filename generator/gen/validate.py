@@ -248,7 +248,10 @@ def _recommended_stations(msgs, site):
         unit = model.units.get(m["unit_uuid"])
         if unit is not None and unit.target != unit.own:
             out[n] = unit.target
-        model.feed(json.dumps(m))
+        try:
+            model.feed(json.dumps(m))
+        except (ValueError, KeyError, TypeError):
+            break  # эталон на таком сценарии не строится: замечание с причиной даст _check_reference
     return out
 
 

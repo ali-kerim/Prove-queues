@@ -96,6 +96,27 @@ class ValidateTest(unittest.TestCase):
                 self.assertIn("рекомендованной станции S1", got[0][1])
         self.assertEqual(self._cut_after_advice(line("T-12", T0 + 301, s1 + 49.5, 36)), [])
 
+    def test_broken_scenario_gives_problems_not_exception(self):
+        # Ревью PR #50: эталон внутри _check_stream падал на испорченном сценарии вместо списка замечаний
+        def unknown_station(d):
+            site = json.loads((d / "site.json").read_text(encoding="utf-8"))
+            site["units"]["T-01"] = "S9"
+            write(d / "site.json", json.dumps(site, indent=2) + "\n")
+            exp = json.loads((d / "expected.json").read_text(encoding="utf-8"))
+            exp.update(site="custom", site_override_reason="несуществующая станция")
+            write(d / "expected.json", json.dumps(exp, ensure_ascii=False, indent=2) + "\n")
+
+        def ts_in_ms(d):
+            rows = [json.loads(l) for l in (d / "telemetry.jsonl").read_text(encoding="utf-8").split("\n")[:-1]]
+            write(d / "telemetry.jsonl", "".join(json.dumps(dict(r, ts=r["ts"] * 1000)) + "\n" for r in rows))
+
+        for spoil, want in ((unknown_station, {"REFERENCE"}), (ts_in_ms, {"CHECKPOINT", "FUTURE-TS", "REFERENCE"})):
+            with self.subTest(spoil.__name__):
+                d = copy_scenario("r-gain-exact-60")
+                self.addCleanup(shutil.rmtree, d.parent, True)
+                spoil(d)
+                self.assertEqual({p.code for p in validate_scenario(d)}, want)
+
     def test_threshold_1495(self):
         self.append(line("T-03", T0 + 1, geo.STATION_M["S1"] - 1495, 36))
         probs = validate_scenario(self.d)
