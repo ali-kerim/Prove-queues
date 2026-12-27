@@ -36,6 +36,87 @@ class ValidateTest(unittest.TestCase):
         self.append(line("T-02", T0 + 1, geo.STATION_M["S2"] - 20, 36))
         self.assertIn("FOREIGN-RADIUS", self.codes())
 
+    def _next_ride(self, *lines):
+        """r-next-ride-own (T-12 своей S2 получила совет на S1) с дописанными в конец строками."""
+        d = copy_scenario("r-next-ride-own")
+        self.addCleanup(shutil.rmtree, d.parent, True)
+        p = d / "telemetry.jsonl"
+        write(p, p.read_text(encoding="utf-8") + "".join(l + "\n" for l in lines))
+        return validate_scenario(d)
+
+    def _cut_after_advice(self, *lines):
+        """То же, но вход обрезан на строке совета, дальше — lines(ts совета). Возвращает (код, строка входа)."""
+        d = copy_scenario("r-next-ride-own")
+        self.addCleanup(shutil.rmtree, d.parent, True)
+        rows = (d / "telemetry.jsonl").read_text(encoding="utf-8").split("\n")[:-1]
+        k = max(i for i, l in enumerate(rows) if json.loads(l)["unit_uuid"] == "T-12"
+                and json.loads(l)["ts"] == T0 + 300)
+        write(d / "telemetry.jsonl", "".join(l + "\n" for l in rows[:k + 1] + list(lines)))
+        return [(p.code, p.message) for p in validate_scenario(d) if p.code in ("FOREIGN-RADIUS", "THRESHOLD")]
+
+    def test_recommended_station_allowed(self):
+        # R-MOVE: после совета на S1 машина S2 стоит в радиусе S1 — не замечание
+        self.assertEqual(self._next_ride(), [])
+        self.assertEqual(self._cut_after_advice(line("T-12", T0 + 301, geo.STATION_M["S1"] + 20)), [])
+
+    def test_other_foreign_station_still_forbidden_after_advice(self):
+        got = self._cut_after_advice(line("T-12", T0 + 301, geo.STATION_M["S3"] + 20))
+        self.assertEqual([c for c, _ in got], ["FOREIGN-RADIUS"])
+        self.assertIn("S3", got[0][1])
+
+    def test_recommended_station_allowed_only_to_advised_unit(self):
+        # совет дан T-12; другой машине S2 радиус S1 по-прежнему закрыт
+        got = self._cut_after_advice(line("T-13", T0 + 301, geo.STATION_M["S1"] + 20))
+        self.assertEqual([c for c, _ in got], ["FOREIGN-RADIUS"])
+
+    def test_recommended_station_forbidden_again_after_exit(self):
+        s1 = geo.STATION_M["S1"]
+        got = self._cut_after_advice(line("T-12", T0 + 301, s1 + 20), line("T-12", T0 + 302, s1 - 60, 36),
+                                     line("T-12", T0 + 303, s1 - 20))
+        self.assertEqual([c for c, _ in got], ["FOREIGN-RADIUS"])
+        # и в следующем заезде, после разгрузки
+        last = json.loads((SCENARIOS / "r-next-ride-own" / "telemetry.jsonl").read_text(
+            encoding="utf-8").split("\n")[-2])["ts"]
+        self.assertIn("FOREIGN-RADIUS", {p.code for p in self._next_ride(line("T-12", last + 1, s1 - 20, 36))})
+
+    def test_recommended_station_forbidden_before_advice(self):
+        d = copy_scenario("r-next-ride-own")
+        self.addCleanup(shutil.rmtree, d.parent, True)
+        p = d / "telemetry.jsonl"
+        write(p, line("T-12", T0 + 280, geo.STATION_M["S1"] + 20) + "\n" + p.read_text(encoding="utf-8"))
+        self.assertIn("FOREIGN-RADIUS", {x.code for x in validate_scenario(d)})
+
+    def test_recommended_station_keeps_50m_margin(self):
+        # A-THRESHOLD: у границы 50 м рекомендованной станции — тот же запас 0,25 м, что у своей
+        s1 = geo.STATION_M["S1"]
+        for off in (49.9, 50.1):
+            with self.subTest(off):
+                got = self._cut_after_advice(line("T-12", T0 + 301, s1 + off, 36))
+                self.assertEqual([c for c, _ in got], ["THRESHOLD"])
+                self.assertIn("рекомендованной станции S1", got[0][1])
+        self.assertEqual(self._cut_after_advice(line("T-12", T0 + 301, s1 + 49.5, 36)), [])
+
+    def test_broken_scenario_gives_problems_not_exception(self):
+        # Ревью PR #50: эталон внутри _check_stream падал на испорченном сценарии вместо списка замечаний
+        def unknown_station(d):
+            site = json.loads((d / "site.json").read_text(encoding="utf-8"))
+            site["units"]["T-01"] = "S9"
+            write(d / "site.json", json.dumps(site, indent=2) + "\n")
+            exp = json.loads((d / "expected.json").read_text(encoding="utf-8"))
+            exp.update(site="custom", site_override_reason="несуществующая станция")
+            write(d / "expected.json", json.dumps(exp, ensure_ascii=False, indent=2) + "\n")
+
+        def ts_in_ms(d):
+            rows = [json.loads(l) for l in (d / "telemetry.jsonl").read_text(encoding="utf-8").split("\n")[:-1]]
+            write(d / "telemetry.jsonl", "".join(json.dumps(dict(r, ts=r["ts"] * 1000)) + "\n" for r in rows))
+
+        for spoil, want in ((unknown_station, {"REFERENCE"}), (ts_in_ms, {"CHECKPOINT", "FUTURE-TS", "REFERENCE"})):
+            with self.subTest(spoil.__name__):
+                d = copy_scenario("r-gain-exact-60")
+                self.addCleanup(shutil.rmtree, d.parent, True)
+                spoil(d)
+                self.assertEqual({p.code for p in validate_scenario(d)}, want)
+
     def test_threshold_1495(self):
         self.append(line("T-03", T0 + 1, geo.STATION_M["S1"] - 1495, 36))
         probs = validate_scenario(self.d)

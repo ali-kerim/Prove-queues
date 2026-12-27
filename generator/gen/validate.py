@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .geo import distance_m
-from .reference import fill_check, parse_iso
+from .reference import Model, fill_check, parse_iso
 
 MAX_LATE_S = 60  # IN-FORMAT
 MAX_NOW_JUMP_S = 30  # A-FUTURE-TS
@@ -199,6 +199,7 @@ def _check_stream(msgs, site, add):
     first_seen = set()
     accepted = {}  # номер строки -> True для учтённых сообщений
     now_after = {}  # номер строки -> «сейчас» после неё
+    recommended = _recommended_stations(msgs, site)
     for n, m in msgs:
         if m is None:
             now_after[n] = now
@@ -210,7 +211,9 @@ def _check_stream(msgs, site, add):
         if own is not None:
             for sid, s in stations.items():
                 d = distance_m(m["lat"], m["lon"], s["lat"], s["lon"])
-                if sid != own["station_uuid"] and d <= RADIUS_M + MARGIN[RADIUS_M]:
+                if sid == recommended.get(n):  # R-MOVE, правило 4: обслуживается здесь; запас у 50 м — как у своей
+                    _threshold(add, n, u, "рекомендованной станции %s" % sid, d, (RADIUS_M,))
+                elif sid != own["station_uuid"] and d <= RADIUS_M + MARGIN[RADIUS_M]:
                     add("FOREIGN-RADIUS", "строка %d: %s в %.1f м от чужой станции %s (радиус 50 м)" % (n, u, d, sid))
             d_own = distance_m(m["lat"], m["lon"], own["lat"], own["lon"])
             _threshold(add, n, u, "своей станции", d_own, (RADIUS_M, TRIGGER_M))
@@ -231,6 +234,25 @@ def _check_stream(msgs, site, add):
             accepted[n] = True
         now_after[n] = now
     return accepted, now_after
+
+
+def _recommended_stations(msgs, site):
+    """Номер строки -> рекомендованная станция, к которой машина этой строки едет или на которой обслуживается
+    (R-MOVE, A-WHICH-STATION). Окно — от строки после расчёта с ответом recommended до выезда из радиуса
+    рекомендованной станции после обслуживания; дальше эта станция для машины снова чужая."""
+    model = Model(site)
+    out = {}
+    for n, m in msgs:
+        if m is None:
+            continue
+        unit = model.units.get(m["unit_uuid"])
+        if unit is not None and unit.target != unit.own:
+            out[n] = unit.target
+        try:
+            model.feed(json.dumps(m))
+        except (ValueError, KeyError, TypeError):
+            break  # эталон на таком сценарии не строится: замечание с причиной даст _check_reference
+    return out
 
 
 def _threshold(add, n, u, what, d, thresholds):

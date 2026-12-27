@@ -5,10 +5,11 @@ import unittest
 
 from gen_helpers import SCENARIOS
 from generator.gen import geo
-from generator.gen.reference import Model, fill_check, EXACT_GAIN_TOL_S
+from generator.gen.reference import Model, fill_check, iso, EXACT_GAIN_TOL_S
 from generator.gen.validate import validate_scenario
 
-NEW = ["q-horizon-1794", "r-stale-33", "r-stale-31", "r-no-gain-57", "r-move-next-fix", "st-dist-lon"]
+NEW = ["q-horizon-1794", "r-stale-33", "r-stale-31", "r-no-gain-57", "r-move-next-fix", "st-dist-lon",
+       "r-eta-recommended", "r-next-ride-own"]
 
 
 def load(name):
@@ -75,6 +76,37 @@ class NewScenarios(unittest.TestCase):
         self.assertEqual(json.loads(lines[n - 1])["unit_uuid"], "T-03")  # точка — после следующего сообщения T-03
         self.assertGreater(json.loads(lines[n - 1])["ts"], json.loads(lines[n - 2])["ts"])
         self.assertEqual(len(model("r-move-next-fix").decisions), 1)
+
+    def test_eta_to_recommended_not_own(self):
+        # R-MOVE, Q-ETA-TO: сразу после расчёта приезд к S2 — 447 с, к своей S1 было бы 149 с
+        c = check("r-eta-recommended", "R-MOVE:r-eta-recommended:eta-to-recommended")
+        site, lines, _ = load("r-eta-recommended")
+        last = json.loads(lines[c["after_line"] - 1])
+        self.assertEqual(last["unit_uuid"], "T-03")  # контрольная точка — строка, вызвавшая расчёт
+        self.assertEqual([(e["unit_uuid"], e["eta"]) for e in c["expect"]["queue"]], [("T-03", iso(last["ts"] + 447))])
+
+    def test_eta_scenario_both_readings_of_gain(self):
+        # A-GAIN-PATH: расстояния разные, поэтому S2 обязана выигрывать с запасом и с учётом дороги
+        info = model("r-eta-recommended").decisions[0]["info"]
+        site, lines, _ = load("r-eta-recommended")
+        t03 = json.loads(lines[info["line"] - 1])
+        wait = {s: w for s, w, _ in info["waits"]}
+        start = {s["station_uuid"]: wait[s["station_uuid"]]
+                 + geo.distance_m(t03["lat"], t03["lon"], s["lat"], s["lon"]) / 10 for s in site["stations"]}
+        self.assertEqual(min(wait, key=wait.get), "S2")
+        self.assertEqual(min(start, key=start.get), "S2")
+        self.assertAlmostEqual(wait["S1"] - wait["S2"], 501, delta=0.01)
+        self.assertAlmostEqual(start["S1"] - start["S2"], 203, delta=0.01)
+        self.assertNotIn("gain_seconds", check("r-eta-recommended", "R-CHOOSE:r-eta-recommended:recommended")["compare"])
+
+    def test_next_ride_starts_to_own_station(self):
+        # R-MOVE: обслужена на S1 по совету, после разгрузки — в очереди своей S2 и не в очереди S1
+        q = {k: [e["unit_uuid"] for e in check("r-next-ride-own", "R-MOVE:r-next-ride-own:" + k)["expect"]["queue"]]
+             for k in ("served-at-recommended", "own-queue", "not-in-recommended")}
+        self.assertEqual(q, {"served-at-recommended": ["T-12"], "own-queue": ["T-12"], "not-in-recommended": ["T-01"]})
+        m = model("r-next-ride-own")
+        self.assertEqual([d["record"]["result"] for d in m.decisions], ["recommended"])
+        self.assertEqual(m.units["T-12"].phase, "to_station")
 
     def test_s4_queue_checked(self):
         # P-ON-CHANGE: контрольная точка очереди S4
